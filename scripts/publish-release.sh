@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Публикует релиз MCleaner на GitHub и прикладывает подписанный APK.
+#
+#   ./scripts/publish-release.sh            # спросит токен (ввод не отображается)
+#   ./scripts/publish-release.sh --dry-run  # только показать, что будет сделано
+#   ./scripts/publish-release.sh --check    # проверить токен и доступ, ничего не меняя
+#   ./scripts/publish-release.sh --notes 1.2.1  # обновить описание выпущенного релиза из CHANGELOG.md
+#
+# Токен: fine-grained PAT с доступом к репозиторию и правом Contents: Read and write.
+# Можно передать через переменную GITHUB_TOKEN или сохранить в ~/.config/git/mcleaner/.env
+# (скрипт предложит это сам; путь меняется переменной MCLEANER_ENV).
+set -euo pipefail
+
+REPO="${REPO:-harms-danil/MonjaroCleaner}"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+dry=false; check=false; notes_only=false
+[[ "${1:-}" == "--dry-run" ]] && dry=true
+[[ "${1:-}" == "--check" ]] && check=true
+# --notes [версия]: только обновить описание уже выпущенного релиза из CHANGELOG.md.
+[[ "${1:-}" == "--notes" ]] && { notes_only=true; [[ -n "${2:-}" ]] && VERSION="${2#v}"; }
+VERSION="${VERSION:-$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' "$HERE/app/build.gradle.kts")}"
+TAG="v$VERSION"
+APK="${APK:-$HOME/Repo/github/monjaro_dev/apk_mcleaner/MCleaner-$VERSION.apk}"   # готовые APK лежат здесь; разово — APK=/путь
+
+[[ -n "$VERSION" ]] || { echo "Не нашёл versionName в app/build.gradle.kts" >&2; exit 1; }
+[[ -f "$APK" ]] || { echo "Нет файла $APK — соберите релиз: ./gradlew assembleRelease" >&2; exit 1; }
+command -v jq >/dev/null || { echo "Нужен jq (brew install jq)" >&2; exit 1; }
+
+COMMIT="$(git -C "$HERE" rev-parse HEAD)"
+git -C "$HERE" fetch -q origin main 2>/dev/null || true
+if ! $notes_only && ! git -C "$HERE" merge-base --is-ancestor "$COMMIT" origin/main 2>/dev/null; then
+  echo "Коммит ${COMMIT:0:7} ещё не отправлен на GitHub. Сначала: git push" >&2; exit 1
+fi
+
+SHA256="$(shasum -a 256 "$APK" | cut -d' ' -f1)"
+ASSET="MCleaner-$VERSION.apk"
+CHANGES="$(awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on && /^\[/ {exit} on' "$HERE/CHANGELOG.md" 2>/dev/null | sed -e '/./,$!d')"
+NOTES="$(cat <<EOF
+MCleaner $VERSION — очистка памяти и кэша для магнитолы Geely Monjaro (ECARX, Android 9).
+
+${CHANGES:+$CHANGES
+}
+**Установка:** скачайте \`$ASSET\` и установите через \`adb install -r $ASSET\` или с флешки.
+Полный режим требует [Shizuku](https://github.com/RikkaApps/Shizuku/releases); быстрая настройка — \`scripts/setup-monjaro.sh\` (см. README).
+
+- Минимальная версия Android: 9 (API 28)
+- В интернет ходит только за обновлениями (GitHub)
+- SHA-256: \`$SHA256\`
+
+На реальной магнитоле ещё не проверено — чек-лист в README.
+EOF
+)"
+
+echo "Репозиторий: $REPO"
+echo "Релиз:       $TAG на коммите ${COMMIT:0:7}"
+echo "Файл:        $APK ($(du -h "$APK" | cut -f1 | tr -d ' '), sha256 ${SHA256:0:12}…)"
+if $dry; then echo; echo "$NOTES"; exit 0; fi
+
+ENV_FILE="${MCLEANER_ENV:-$HOME/.config/git/mcleaner/.env}"   # вне репозитория, права 600
+if [[ -f "$ENV_FILE" && "$(stat -f %Lp "$ENV_FILE")" != 600 ]]; then
+  chmod 600 "$ENV_FILE" && echo "Права на $ENV_FILE исправлены на 600"
+fi
+if [[ -z "${GITHUB_TOKEN:-}" && -f "$ENV_FILE" ]]; then
+  GITHUB_TOKEN="$(sed -nE 's/^GITHUB_TOKEN=["'\'']?([^"'\'']*)["'\'']?$/\1/p' "$ENV_FILE" | tail -1)"
+  [[ -n "$GITHUB_TOKEN" ]] && echo "Токен взят из .env"
+fi
+save_token=false
+if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+  read -rsp "GitHub-токен: " GITHUB_TOKEN; echo
+  read -rp "Сохранить токен в .env, чтобы не вводить в следующий раз? [y/N] " ans
+  [[ "$ans" == [yYдД]* ]] && save_token=true
+fi
+[[ -n "$GITHUB_TOKEN" ]] || { echo "Токен пустой" >&2; exit 1; }
+if $save_token; then
+  ( umask 077; mkdir -p "$(dirname "$ENV_FILE")"; grep -v '^GITHUB_TOKEN=' "$ENV_FILE" 2>/dev/null > "$ENV_FILE.tmp" || true
+    echo "GITHUB_TOKEN=$GITHUB_TOKEN" >> "$ENV_FILE.tmp"; mv "$ENV_FILE.tmp" "$ENV_FILE" )
+  chmod 600 "$ENV_FILE"
+  echo "Токен сохранён в $ENV_FILE (вне репозитория, доступ только у вас)"
+fi
+
+api() { # $1 метод, $2 url, остальное — доп. аргументы curl
+  local m="$1" u="$2"; shift 2
+  curl -sS -X "$m" "$u" \
+    -H "Authorization: Bearer $GITHUB_TOKEN" \
+    -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+if $check; then
+  repo="$(api GET "https://api.github.com/repos/$REPO")"
+  [[ "$(jq -r '.full_name // empty' <<<"$repo")" != "" ]] || { echo "✗ Токен не работает: $(jq -r '.message // .' <<<"$repo")" >&2; exit 1; }
+  echo "✓ Токен принят, вход как: $(api GET https://api.github.com/user | jq -r '.login // "не удалось узнать (норма для fine-grained токена с ограниченным доступом)"')"
+  [[ "$(jq -r '.permissions.push // false' <<<"$repo")" == true ]] \
+    && echo "✓ Есть право записи в $REPO — релизы публиковать можно" \
+    || { echo "✗ Нет права записи в $REPO (нужно Contents: Read and write)" >&2; exit 1; }
+  echo "Релиз $TAG сейчас: $(api GET "https://api.github.com/repos/$REPO/releases/tags/$TAG" | jq -r 'if .id then "есть, файлов: \(.assets|length)" else "нет" end')"
+  exit 0
+fi
+
+existing="$(api GET "https://api.github.com/repos/$REPO/releases/tags/$TAG")"
+if $notes_only; then
+  id="$(jq -r '.id // empty' <<<"$existing")"
+  [[ -n "$id" ]] || { echo "Релиза $TAG нет" >&2; exit 1; }
+  r="$(api PATCH "https://api.github.com/repos/$REPO/releases/$id" -d "$(jq -n --arg notes "$NOTES" '{body:$notes}')")"
+  [[ "$(jq -r '.id // empty' <<<"$r")" != "" ]] || { echo "Не удалось обновить описание: $(jq -r '.message // .' <<<"$r")" >&2; exit 1; }
+  echo "Описание $TAG обновлено: $(jq -r '.html_url' <<<"$r")"
+  exit 0
+fi
+if [[ "$(jq -r '.id // empty' <<<"$existing")" != "" ]]; then
+  release="$existing"
+  echo "Релиз $TAG уже есть — добавлю файл к нему."
+else
+  body="$(jq -n --arg tag "$TAG" --arg c "$COMMIT" --arg name "MCleaner $VERSION" --arg notes "$NOTES" \
+    '{tag_name:$tag, target_commitish:$c, name:$name, body:$notes, draft:false, prerelease:false}')"
+  release="$(api POST "https://api.github.com/repos/$REPO/releases" -d "$body")"
+  [[ "$(jq -r '.id // empty' <<<"$release")" != "" ]] || { echo "Не удалось создать релиз: $(jq -r '.message // .' <<<"$release")" >&2; exit 1; }
+  echo "Релиз $TAG создан."
+fi
+
+release_id="$(jq -r '.id' <<<"$release")"
+old_asset="$(jq -r --arg n "$ASSET" '.assets[]? | select(.name==$n) | .id' <<<"$release")"
+if [[ -n "$old_asset" ]]; then
+  echo "Файл $ASSET уже приложен — заменяю."
+  api DELETE "https://api.github.com/repos/$REPO/releases/assets/$old_asset" >/dev/null
+fi
+
+upload="$(api POST "https://uploads.github.com/repos/$REPO/releases/$release_id/assets?name=$ASSET" \
+  -H "Content-Type: application/vnd.android.package-archive" --data-binary "@$APK")"
+url="$(jq -r '.browser_download_url // empty' <<<"$upload")"
+[[ -n "$url" ]] || { echo "Не удалось загрузить APK: $(jq -r '.message // .' <<<"$upload")" >&2; exit 1; }
+
+echo "Готово: $(jq -r '.html_url' <<<"$release")"
+echo "APK:    $url"
