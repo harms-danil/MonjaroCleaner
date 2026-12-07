@@ -93,8 +93,13 @@ fun PermissionsSection(c: AppContainer, full: Boolean) {
             )
         }
         if (full && missing > 0) {
+            var granting by remember { androidx.compose.runtime.mutableStateOf(false) }
             Button(
-                onClick = { scope.launch { c.apps.grantAll(); tick++ } },
+                onClick = {
+                    granting = true
+                    scope.launch { try { c.apps.grantAll() } finally { granting = false; tick++ } }
+                },
+                enabled = !granting,
                 modifier = Modifier.heightIn(min = MinTouch),
             ) { Text(tr("Выдать все", "Grant all")) }
         }

@@ -5,7 +5,8 @@ package app.mcleaner.core.update
  * (`Range: bytes=N-`) and appends, instead of starting from zero.
  */
 object DownloadResume {
-    enum class Decision { APPEND, RESTART, COMPLETE, FAIL }
+    /** RESTART: a full 200 body, written from zero. DISCARD: no usable body; drop the part and ask again. */
+    enum class Decision { APPEND, RESTART, DISCARD, COMPLETE, FAIL }
 
     /** With [pauseMs] this rides out about two minutes without network (a tunnel, an underground car park). */
     const val ATTEMPTS = 8
@@ -19,14 +20,15 @@ object DownloadResume {
     /** What to do with an answer to a request sent with `Range: bytes=[partBytes]-` (or none when 0). */
     fun decide(partBytes: Long, code: Int, contentRange: String?): Decision = when (code) {
         200 -> Decision.RESTART
-        206 -> if (range.find(contentRange.orEmpty())?.groupValues?.get(1)?.toLongOrNull() == partBytes) Decision.APPEND else Decision.RESTART
-        416 -> if (unsatisfied.find(contentRange.orEmpty())?.groupValues?.get(1)?.toLongOrNull() == partBytes) Decision.COMPLETE else Decision.RESTART
+        206 -> if (range.find(contentRange.orEmpty())?.groupValues?.get(1)?.toLongOrNull() == partBytes) Decision.APPEND else Decision.DISCARD
+        416 -> if (unsatisfied.find(contentRange.orEmpty())?.groupValues?.get(1)?.toLongOrNull() == partBytes) Decision.COMPLETE else Decision.DISCARD
         else -> Decision.FAIL
     }
 
     /** Network trouble and server hiccups (5xx, 429) are retried; missing files and local errors are not. */
     fun retryable(e: Throwable): Boolean = when (e) {
         is HttpStatusException -> e.code >= 500 || e.code == 429
+        is PartDiscardedException -> true
         is java.io.FileNotFoundException -> false
         is java.net.SocketTimeoutException, is java.net.SocketException, is java.net.UnknownHostException,
         is javax.net.ssl.SSLException, is java.io.EOFException -> true
@@ -34,3 +36,6 @@ object DownloadResume {
         else -> false
     }
 }
+
+/** The server's answer did not fit the saved part (the file was replaced): the part was deleted, try again. */
+class PartDiscardedException : java.io.IOException("download part did not match the server's file, starting over")

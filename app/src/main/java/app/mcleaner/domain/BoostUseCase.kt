@@ -64,7 +64,7 @@ class BoostUseCase(
             if (stoppedPackages.isNotEmpty()) privileged.removeTasks(stoppedPackages, currentUser())
             if (clearCache && privileged.isAvailable) {
                 val inUse = ctx.busyPackages + setOfNotNull(ctx.foregroundPackage, ctx.launcherPackage, ctx.imePackage)
-                val targets = BoostPolicy.cacheTargets(apps, ctx.whitelist, inUse)
+                val targets = BoostPolicy.cacheTargets(apps, ctx.whitelist, inUse, busyKnown = ctx.busyKnown, selfPackage = ctx.selfPackage)
                 val r = cacheCleaner.clearMany(targets, currentUser())
                 // Android 8+ refuses per-app internal cache to non-system callers: clear what is allowed.
                 if (r.perPackageUnsupported) cacheCleaner.clearExternal(targets, externalRoot)

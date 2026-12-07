@@ -36,6 +36,8 @@ data class MaintenanceUi(
     val storage: StorageInfo? = null,
     val speed: List<SpeedSample> = emptyList(),
     val testing: Boolean = false,
+    /** «Обслужить сейчас», compile or trim is running (compile progress alone ends before the trim starts). */
+    val working: Boolean = false,
     val noBackground: List<NoBackgroundEntry> = emptyList(),
     /** From the boost history: often stopped apps that can be restricted (package, times). */
     val suggestions: List<Pair<String, Int>> = emptyList(),
@@ -58,8 +60,15 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
         refresh()
     }
 
+    private var refreshAgain = false
+
+    /** One refresh at a time; a request during one (after «Ограничить», «Вернуть») runs once more after it. */
     fun refresh() {
-        if (refreshJob?.isActive == true) return
+        if (refreshJob?.isActive == true) {
+            refreshAgain = true
+            return
+        }
+        refreshAgain = false
         refreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(loading = true)
             val installed = c.apps.installedApps()
@@ -75,6 +84,10 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
             }
             val top = app.mcleaner.core.history.BoostHistory.topStopped(c.history.load(), limit = 20)
             val entries = s.noBackground.sorted().map { NoBackgroundEntry(it, labels[it] ?: it, c.backgroundLimiter.state(it)) }
+            // Every suspending read first: the state is copied only after them, so a speed test or a tick that
+            // finished meanwhile is not overwritten with the old value.
+            val storage = c.maintenance.storageInfo()
+            val speed = c.maintenance.speedHistory()
             val prev = _ui.value
             // Keep the user's ticks across refreshes; new plan entries start ticked.
             val known = prev.plan.map { it.packageName }.toSet()
@@ -87,13 +100,13 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
                 statuses = statuses,
                 selected = selected,
                 labels = labels,
-                storage = c.maintenance.storageInfo(),
-                speed = c.maintenance.speedHistory(),
+                storage = storage,
+                speed = speed,
                 noBackground = entries,
                 suggestions = BackgroundPolicy.suggestions(top, s.noBackground, canRestrict).take(5),
                 candidates = installed.filter { canRestrict(it.packageName) && it.packageName !in s.noBackground }.sortedBy { it.label.lowercase() },
             )
-        }
+        }.also { job -> job.invokeOnCompletion { if (refreshAgain) viewModelScope.launch { refresh() } } }
     }
 
     fun toggle(pkg: String) {
@@ -147,16 +160,17 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
                 return@launch
             }
             _ui.value = _ui.value.copy(testing = true)
-            // Read test: APKs of apps that are not running, so their files are unlikely to be in memory.
-            val notRunning = c.apps.loadApps(light = true).filter { !it.isRunning }.map { it.packageName }
-            val pm = c.appContext.packageManager
-            val files = notRunning.mapNotNull { runCatching { File(pm.getApplicationInfo(it, 0).sourceDir) }.getOrNull() }
-            val r = c.maintenance.speedTest(files)
-            _ui.value = _ui.value.copy(
-                testing = false,
-                speed = c.maintenance.speedHistory(),
-                message = if (r == null) tr("Тест не удался", "Test failed") else null,
-            )
+            try {
+                // Read test: APKs of apps that are not running, so their files are unlikely to be in memory.
+                val notRunning = c.apps.loadApps(light = true).filter { !it.isRunning }.map { it.packageName }
+                val pm = c.appContext.packageManager
+                val files = notRunning.mapNotNull { runCatching { File(pm.getApplicationInfo(it, 0).sourceDir) }.getOrNull() }
+                val r = c.maintenance.speedTest(files)
+                val speed = c.maintenance.speedHistory()
+                _ui.value = _ui.value.copy(speed = speed, message = if (r == null) tr("Тест не удался", "Test failed") else null)
+            } finally {
+                _ui.value = _ui.value.copy(testing = false)
+            }
         }
     }
 
@@ -164,7 +178,8 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             c.settings.setNoBackground(pkg, on)
             val ok = c.backgroundLimiter.set(pkg, on)
-            if (!ok) _ui.value = _ui.value.copy(message = tr("Система не приняла настройку для $pkg", "The system did not accept the setting for $pkg"))
+            val name = _ui.value.labels[pkg] ?: pkg
+            if (!ok) _ui.value = _ui.value.copy(message = tr("Система не приняла настройку для «$name»", "The system did not accept the setting for «$name»"))
             refresh()
         }
     }
@@ -182,12 +197,15 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun runJob(block: suspend () -> String?) {
         if (job?.isActive == true) return
+        _ui.value = _ui.value.copy(working = true)
         job = viewModelScope.launch {
             val msg = try {
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 _ui.value = _ui.value.copy(message = tr("Остановлено", "Stopped"))
                 throw e
+            } finally {
+                _ui.value = _ui.value.copy(working = false)
             }
             if (msg != null) _ui.value = _ui.value.copy(message = msg)
             refresh()

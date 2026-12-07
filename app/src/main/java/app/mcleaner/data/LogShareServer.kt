@@ -37,16 +37,29 @@ class LogShareServer(private val exporter: LogExporter, private val cacheDir: Fi
         socket = server
         val port = server.localPort
         val stopsAt = System.currentTimeMillis() + LIFETIME_MS
+        // accept() wakes up every 30 s, so the server closes on time even when nobody connects.
+        server.soTimeout = 30_000
         Thread({
             while (!server.isClosed) {
-                val client = try { server.accept() } catch (_: SocketException) { break }
-                if (System.currentTimeMillis() > stopsAt) { runCatching { client.close() }; stop(); break }
+                val client = try {
+                    server.accept()
+                } catch (_: java.net.SocketTimeoutException) {
+                    if (System.currentTimeMillis() > stopsAt) { stopIf(server); break }
+                    continue
+                } catch (_: SocketException) { break }
+                if (System.currentTimeMillis() > stopsAt) { runCatching { client.close() }; stopIf(server); break }
                 pool.execute { handle(client, token) }
             }
         }, "mcleaner-share").apply { isDaemon = true }.start()
         val picked = ShareRoute.pickAddresses(addresses())
         L.i("Share", "journal server started on port $port: $picked")
         return Session(picked.addresses.map { it.kind to "http://${it.ip}:$port/$token/" }, picked.fallback, stopsAt)
+    }
+
+    /** Stops [server] only if it is still the current one (a newer session may have started). */
+    @Synchronized
+    private fun stopIf(server: ServerSocket) {
+        if (socket === server) stop() else runCatching { server.close() }
     }
 
     @Synchronized
@@ -62,7 +75,7 @@ class LogShareServer(private val exporter: LogExporter, private val cacheDir: Fi
         client.use { c ->
             runCatching {
                 c.soTimeout = 15_000
-                val line = c.getInputStream().bufferedReader().readLine() ?: return
+                val line = ShareRoute.readRequestLine(c.getInputStream().buffered()) ?: return
                 val route = ShareRoute.of(line, token)
                 val head = line.startsWith("HEAD")
                 L.i("Share", "request from ${c.inetAddress.hostAddress}: $route")

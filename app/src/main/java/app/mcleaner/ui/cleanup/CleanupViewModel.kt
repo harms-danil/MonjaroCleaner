@@ -44,7 +44,15 @@ class CleanupViewModel(private val c: AppContainer) : ViewModel() {
         // Same protection as Boost: apps in use (playing, navigating, accessibility, launcher, keyboard) keep their cache.
         val ctx = c.boostContext()
         val inUse = ctx.busyPackages + listOfNotNull(ctx.launcherPackage, ctx.imePackage)
-        val targets = BoostPolicy.cacheTargets(apps, whitelist, inUse)
+        if (!ctx.busyKnown) {
+            L.w("Cleanup", "clear all cache skipped: busy apps unknown")
+            _ui.value = _ui.value.copy(message = tr(
+                "Не удалось проверить, какие приложения сейчас заняты, — кэш не тронут, чтобы не помешать навигатору или музыке. Попробуйте ещё раз.",
+                "Could not check which apps are in use — cache left alone so navigation or music is not disturbed. Please try again.",
+            ))
+            return@work
+        }
+        val targets = BoostPolicy.cacheTargets(apps, whitelist, inUse, busyKnown = ctx.busyKnown, selfPackage = ctx.selfPackage)
         val result = c.cacheCleaner.clearMany(targets, c.apps.currentUser())
         L.i("Cleanup", "clear all cache: ${targets.size} targets, cleared ${result.cleared}, per-app unsupported ${result.perPackageUnsupported}")
         if (result.perPackageUnsupported) {
@@ -71,7 +79,7 @@ class CleanupViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun scan() = work {
-        val items = c.junkCleaner.scan(c.settings.current().whitelist)
+        val items = c.junkCleaner.scan(c.settings.current().whitelist, c.appsInUse())
         val grouped = items.groupBy { it.category }
         L.i("Cleanup", "junk scan: " + grouped.entries.joinToString { (k, v) -> "$k ${v.size} items ${v.sumOf { it.sizeBytes }} B" })
         _ui.value = _ui.value.copy(scanned = true, junk = grouped, selected = JunkSelection.initial(grouped))
@@ -98,10 +106,12 @@ class CleanupViewModel(private val c: AppContainer) : ViewModel() {
     fun delete() = work {
         val items = _ui.value.selectedItems
         _ui.value = _ui.value.copy(confirmDelete = false)
-        val removed = c.junkCleaner.delete(items)
+        // Busy now (or unknown): app caches of those apps stay.
+        val inUse = c.appsInUse()
+        val removed = c.junkCleaner.delete(if (inUse == null) items.filter { app.mcleaner.core.junk.AppCacheFilter.packageOf(it.path) == null } else items, inUse.orEmpty())
         L.i("Cleanup", "junk delete: $removed of ${items.size}")
         _ui.value = _ui.value.copy(message = tr("Удалено: $removed из ${items.size}", "Deleted: $removed of ${items.size}"))
-        val rescanned = c.junkCleaner.scan(c.settings.current().whitelist).groupBy { it.category }
+        val rescanned = c.junkCleaner.scan(c.settings.current().whitelist, inUse).groupBy { it.category }
         _ui.value = _ui.value.copy(junk = rescanned, selected = JunkSelection.retain(_ui.value.selected, rescanned))
     }
 

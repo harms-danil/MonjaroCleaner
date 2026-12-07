@@ -314,12 +314,18 @@ class UpdateManager(
         // A part of this very version is the start of the resume; parts of other versions are dead weight.
         dir.listFiles().orEmpty().filter { it.name.endsWith(".part") && it != part }.forEach { it.delete() }
         var attempt = 1
+        var discards = 0
         while (true) {
             try {
                 downloadOnce(release, part)
                 break
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                // The part did not fit the server's file and was deleted: start over at once, without using an attempt.
+                if (e is app.mcleaner.core.update.PartDiscardedException && discards++ < 2) {
+                    L.w("Update", e.message.orEmpty())
+                    continue
+                }
                 val retry = attempt < DownloadResume.ATTEMPTS && DownloadResume.retryable(e)
                 L.w("Update", "download attempt $attempt failed at ${part.length()} B: ${e.javaClass.simpleName}: ${e.message}" + if (retry) ", retrying" else "", e)
                 if (!retry) throw e
@@ -346,6 +352,11 @@ class UpdateManager(
             val append = when (DownloadResume.decide(have, conn.responseCode, conn.getHeaderField("Content-Range"))) {
                 DownloadResume.Decision.APPEND -> true
                 DownloadResume.Decision.RESTART -> false
+                DownloadResume.Decision.DISCARD -> {
+                    // A 416 has no body and a 206 from another offset cannot be written at 0: start over cleanly.
+                    part.delete()
+                    throw app.mcleaner.core.update.PartDiscardedException()
+                }
                 DownloadResume.Decision.COMPLETE -> return
                 DownloadResume.Decision.FAIL -> throw HttpStatusException(conn.responseCode)
             }

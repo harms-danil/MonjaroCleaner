@@ -44,4 +44,11 @@ class ShareRouteTest {
         assertEquals(ShareAddresses(listOf(ShareAddress(NetKind.OTHER, "172.16.0.5")), fallback = true), ShareRoute.pickAddresses(ifs))
         assertEquals(ShareAddresses(emptyList(), fallback = true), ShareRoute.pickAddresses(listOf("lo" to "127.0.0.1")))
     }
+
+    @Test
+    fun `request line is read up to a limit, an endless line is refused`() {
+        assertEquals("GET /x/ HTTP/1.1", ShareRoute.readRequestLine("GET /x/ HTTP/1.1\r\nHost: a\r\n\r\n".byteInputStream()))
+        assertEquals(null, ShareRoute.readRequestLine(("G".repeat(10_000)).byteInputStream(), max = 4096))
+        assertEquals(null, ShareRoute.readRequestLine("".byteInputStream()))
+    }
 }

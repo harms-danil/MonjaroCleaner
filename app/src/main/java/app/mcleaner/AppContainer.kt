@@ -41,7 +41,7 @@ class AppContainer(context: Context) {
     val stats = SystemStatsRepository(appContext, shizuku)
     val apps = AppsRepository(appContext, shizuku)
     val cacheCleaner = CacheCleaner(shizuku)
-    val junkCleaner = JunkCleaner(shizuku, JunkScanner())
+    val junkCleaner = JunkCleaner(shizuku, JunkScanner(), selfPackage = appContext.packageName)
     val folder = MCleanerFolder(appContext, apps::hasAllFilesAccess)
     val updates = UpdateManager(appContext, shizuku, folder)
     val history = HistoryStore(appContext)
@@ -156,21 +156,29 @@ class AppContainer(context: Context) {
      * widgets at boot even for force-stopped apps, so the widget starts MCleaner where the firmware stops it).
      * The first signal of a boot does the full start; later ones only keep the background service running.
      */
+    private val startLock = kotlinx.coroutines.sync.Mutex()
+
     suspend fun onStartSignal(trigger: String, afterRealBoot: Boolean) {
-        val boot = startup.bootCount()
-        val what = app.mcleaner.core.policy.StartupGate.action(boot, startup.lastStartedBoot)
-        L.i("Boot", "$trigger: boot $boot, last started in ${startup.lastStartedBoot} -> $what")
+        // Boot and the widget update arrive together: only one of them may do the full start.
+        val (boot, what) = startLock.withLock {
+            val boot = startup.bootCount()
+            val what = app.mcleaner.core.policy.StartupGate.action(boot, startup.lastStartedBoot)
+            L.i("Boot", "$trigger: boot $boot, last started in ${startup.lastStartedBoot} -> $what")
+            if (what == app.mcleaner.core.policy.StartupGate.Action.FULL_START) startup.markStarted(boot, trigger)
+            boot to what
+        }
         syncBackgroundWork()
         if (what != app.mcleaner.core.policy.StartupGate.Action.FULL_START) return
-        startup.markStarted(boot, trigger)
         val s = settings.current()
-        if (s.autoBoost) AutoBoostScheduler.schedule(appContext, app.mcleaner.core.policy.AutoBoostGate.BOOT_DELAY_MS)
+        // REPLACE: work left pending from the previous drive (the unit was turned off early) starts afresh.
+        if (s.autoBoost) AutoBoostScheduler.schedule(appContext, app.mcleaner.core.policy.AutoBoostGate.BOOT_DELAY_MS, replace = true)
         // After a real boot adbd may still be starting: first attempt a bit later, then retries.
-        if (s.shizukuAutostart) app.mcleaner.auto.ShizukuAutostartWorker.enqueue(appContext, delayMs = if (afterRealBoot) 20_000 else 5_000)
+        if (s.shizukuAutostart) app.mcleaner.auto.ShizukuAutostartWorker.enqueue(appContext, delayMs = if (afterRealBoot) 20_000 else 5_000, replace = true)
         // Apps the user does not want at start: stop them again once they have had time to come up.
         if (s.noAutostart.isNotEmpty()) app.mcleaner.auto.AutostartEnforceWorker.enqueue(appContext)
         // Remember how apps started in this boot before the head unit's log overwrites it.
-        app.mcleaner.auto.AutostartSnapshotWorker.enqueue(appContext)
+        app.mcleaner.auto.AutostartSnapshotWorker.enqueue(appContext, replace = true)
+        L.i("Boot", "full start for boot $boot")
     }
 
     /** Start/stop the background service and the periodic boost to match the settings. */
@@ -217,6 +225,30 @@ class AppContainer(context: Context) {
         currentUser = apps::currentUser,
         externalRoot = android.os.Environment.getExternalStorageDirectory().path,
     )
+
+    /** Apps in use now (busy, launcher, keyboard); null when the busy probe failed. */
+    suspend fun appsInUse(): Set<String>? {
+        val ctx = boostContext()
+        return if (!ctx.busyKnown) null else ctx.busyPackages + setOfNotNull(ctx.launcherPackage, ctx.imePackage)
+    }
+
+    /** Apps the car depends on: never kept stopped or restricted, whatever a settings file lists. */
+    suspend fun carProtectedPackages(): Set<String> = apps.carUsabilityPackages() + apps.freezeProtectedPackages()
+
+    /** «Без фона» may be applied to [pkg]: the same rule as the Maintenance screen. */
+    suspend fun backgroundRestrictable(): (String) -> Boolean {
+        val installed = apps.installedApps().associateBy { it.packageName }
+        val s = settings.current()
+        val protected = carProtectedPackages()
+        return { pkg ->
+            installed[pkg]?.let { a ->
+                app.mcleaner.core.policy.BackgroundPolicy.canRestrict(
+                    app.mcleaner.core.model.AppInfo(a.packageName, a.label, a.isSystem, false, null, null, false),
+                    appContext.packageName, s.whitelist, protected,
+                )
+            } ?: false
+        }
+    }
 
     suspend fun boostContext(): BoostContext {
         val s = settings.current()

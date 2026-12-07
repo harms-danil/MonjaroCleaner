@@ -70,4 +70,11 @@ class StorageLogsTest {
         assertEquals(false, VoldTrimLog.noneSupported(listOf(TrimEvent.Started("/data"))))
         assertEquals(false, VoldTrimLog.noneSupported(listOf(TrimEvent.Failed("/data", "I/O error"))))
     }
+
+    @Test
+    fun `vold lines are read from the moment the trim was asked, not by count`() {
+        assertEquals("logcat -d -t '12-07 14:06:38.000' -s vold 2>/dev/null", VoldTrimLog.sinceCommand("12-07 14:06:38.000\n"))
+        assertEquals(null, VoldTrimLog.sinceCommand("date: bad format"))
+        assertEquals(null, VoldTrimLog.sinceCommand("12-07 14:06:38.000'; touch /x"))
+    }
 }

@@ -9,7 +9,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * `/sdcard/MCleaner` — lives outside `Android/data`, so it survives uninstalling MCleaner.
@@ -86,18 +85,7 @@ class MCleanerFolder(private val context: Context, private val hasAccess: () -> 
     }.getOrDefault(false)
 
     /** tmp + fsync + rename: a power cut (engine start) leaves either the old file or the new one, never half. */
-    private fun writeDurably(target: File, text: String): Boolean {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.path + ".tmp")
-        FileOutputStream(tmp).use { out ->
-            out.write(text.toByteArray())
-            out.flush()
-            out.fd.sync()
-        }
-        if (tmp.renameTo(target)) return true
-        tmp.delete()
-        return false
-    }
+    private fun writeDurably(target: File, text: String): Boolean = app.mcleaner.core.io.DurableFile.write(target, text)
 
     private companion object {
         const val MAX_BACKUP_BYTES = 1L shl 20

@@ -18,6 +18,9 @@ data class BootRecord(
 )
 
 object AutostartHistory {
+    /** Clock adjustments (NTP, GPS time) move the computed switch-on moment a little within one boot. */
+    private const val SAME_BOOT_SLACK_MS = 60_000L
+
     const val KEEP = 10
 
     fun key(r: StartReason): String = when (r) {
@@ -43,7 +46,17 @@ object AutostartHistory {
      * earlier one still saw the boot in the system log and the later one no longer does.
      */
     fun put(list: List<BootRecord>, r: BootRecord): List<BootRecord> {
-        val old = list.firstOrNull { it.boot == r.boot }
+        // Unknown boot number: the newest unnumbered record is the same boot when uptime only grew since and
+        // both put the moment of switching on (wall clock minus uptime) within a minute of each other.
+        val old = if (r.boot == null) list.firstOrNull()?.takeIf {
+            it.boot == null && it.uptimeMs <= r.uptimeMs &&
+                kotlin.math.abs((it.wallMs - it.uptimeMs) - (r.wallMs - r.uptimeMs)) <= SAME_BOOT_SLACK_MS
+        }
+        else list.firstOrNull { it.boot == r.boot }
+        if (r.boot == null) {
+            if (old != null && old.coversBoot && !r.coversBoot) return list
+            return (listOf(r) + list.filter { it !== old }).take(KEEP)
+        }
         if (old != null && old.coversBoot && !r.coversBoot) return list
         return (listOf(r) + list.filter { it.boot != r.boot }).take(KEEP)
     }
@@ -61,19 +74,22 @@ object AutostartHistory {
         },
     ).toString()
 
-    fun decode(text: String): List<BootRecord> = runCatching {
-        val a = JSONArray(text)
-        (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i)
-            val rs = o.getJSONObject("r")
-            BootRecord(
-                boot = o.getInt("boot").takeIf { it >= 0 },
-                uptimeMs = o.getLong("up"),
-                wallMs = o.getLong("wall"),
-                selfTrigger = o.getString("self").ifEmpty { null },
-                coversBoot = o.getBoolean("covers"),
-                reasons = rs.keys().asSequence().associateWith { reasonOf(rs.getString(it)) },
-            )
+    /** A broken record is skipped; the others are kept. */
+    fun decode(text: String): List<BootRecord> {
+        val a = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val o = a.getJSONObject(i)
+                val rs = o.getJSONObject("r")
+                BootRecord(
+                    boot = o.getInt("boot").takeIf { it >= 0 },
+                    uptimeMs = o.getLong("up"),
+                    wallMs = o.getLong("wall"),
+                    selfTrigger = o.optString("self").ifEmpty { null },
+                    coversBoot = o.getBoolean("covers"),
+                    reasons = rs.keys().asSequence().associateWith { reasonOf(rs.getString(it)) },
+                )
+            }.getOrNull()
         }
-    }.getOrDefault(emptyList())
+    }
 }

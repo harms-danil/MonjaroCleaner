@@ -91,4 +91,14 @@ class AutostartStateTest {
         assertFalse(AutostartPolicy.canToggle(app().copy(packageName = "moe.shizuku.privileged.api"), "app.mcleaner"))
         assertFalse(AutostartPolicy.canToggle(app().copy(packageName = "com.ecarx.radio"), "app.mcleaner"))
     }
+
+    @Test
+    fun `apps the car depends on are never kept stopped, even if listed`() {
+        val protected = setOf("com.example.a11y", "com.third.launcher")
+        assertTrue(AutostartPolicy.mayKeepStopped(app(), "app.mcleaner", protected))
+        assertFalse(AutostartPolicy.mayKeepStopped(app().copy(packageName = "com.example.a11y"), "app.mcleaner", protected))
+        assertFalse(AutostartPolicy.mayKeepStopped(app().copy(packageName = "com.third.launcher"), "app.mcleaner", protected))
+        assertFalse(AutostartPolicy.mayKeepStopped(app().copy(isSystem = true), "app.mcleaner", protected))
+        assertFalse(AutostartPolicy.mayKeepStopped(app().copy(packageName = "com.ecarx.radio"), "app.mcleaner", protected))
+    }
 }

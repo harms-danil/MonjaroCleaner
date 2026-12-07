@@ -126,7 +126,9 @@ class Maintenance(private val context: Context, private val privileged: Privileg
      * or «Trim failed on …». Follows those lines for up to [TRIM_WAIT_MS].
      */
     suspend fun trimStorage(): TrimProgress {
-        val baseline = voldEvents().size
+        // Read vold's lines from now on (device clock); without a usable time, fall back to counting lines.
+        val since = VoldTrimLog.sinceCommand(privileged.exec("date +'%m-%d %H:%M:%S.000'").out)
+        val baseline = if (since == null) voldEvents().size else 0
         _trim.value = TrimProgress(running = true, events = emptyList())
         try {
             val started = privileged.execLong("sm fstrim", 60_000).ok
@@ -137,7 +139,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
             var lastCount = 0
             while (true) {
                 delay(2_000)
-                val events = voldEvents().drop(baseline)
+                val events = if (since != null) VoldTrimLog.parse(privileged.exec(since).out) else voldEvents().drop(baseline)
                 if (events.size != lastCount) {
                     lastCount = events.size
                     stableSince = SystemClock.elapsedRealtime()
@@ -154,7 +156,11 @@ class Maintenance(private val context: Context, private val privileged: Privileg
                 }
             }
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is kotlinx.coroutines.CancellationException) {
+                // Left «running», the button would stay disabled until the process dies.
+                _trim.value = TrimProgress(false, _trim.value?.events.orEmpty())
+                throw e
+            }
             L.w("Maintenance", "fstrim follow failed", e)
             return TrimProgress(false, emptyList()).also { _trim.value = it }
         }
@@ -208,7 +214,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
                 round1(total / 1048576.0 / ((System.nanoTime() - t1) / 1e9))
             }
             val sample = SpeedSample(System.currentTimeMillis(), write, read)
-            historyFile.writeText(SpeedHistory.encode(SpeedHistory.add(speedHistory(), sample)))
+            app.mcleaner.core.io.DurableFile.write(historyFile, SpeedHistory.encode(SpeedHistory.add(speedHistory(), sample)))
             L.i("Maintenance", "speed test: write $write MB/s, read $read MB/s (${apk?.path}, ${apk?.length()} B)")
             sample
         }.onFailure { L.w("Maintenance", "speed test failed", it) }.also { f.delete() }.getOrNull()

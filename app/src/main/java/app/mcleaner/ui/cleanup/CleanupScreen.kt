@@ -201,7 +201,7 @@ fun CleanupScreen() {
                 val ext = ui.externalCleared
                 Text(
                     (if (ext != null) tr(
-                        "Внешний кэш очищен поштучно, без белого списка: ${ext.apps} прилож., ${Formatters.bytes(ext.bytes)}.\n\n",
+                        "Внешний кэш очищен поштучно, кроме белого списка: ${ext.apps} прилож., ${Formatters.bytes(ext.bytes)}.\n\n",
                         "External cache cleared per app, whitelist kept: ${ext.apps} apps, ${Formatters.bytes(ext.bytes)}.\n\n",
                     ) else "") + tr(
                         "Внутренний кэш по одному приложению Android 8+ разрешает чистить только системе (нужно разрешение прошивки, у ADB и Shizuku его нет). " +

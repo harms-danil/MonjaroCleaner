@@ -11,8 +11,8 @@ object Dexopt {
     const val FULL = "speed"
     const val PROFILE = "speed-profile"
 
-    private val pkgLine = Regex("""^\s*\[([A-Za-z0-9_.]+)]\s*$""")
-    private val statusLine = Regex("""\[status=([a-z-]+)]""")
+    private val pkgLine = Regex("""^\s*\[([A-Za-z0-9_.]+)\]\s*$""")
+    private val statusLine = Regex("""\[status=([a-z-]+)\]""")
 
     private val ranks = mapOf(
         "error" to 0, "run-from-apk" to 0, "run-from-vdex-fallback" to 0, "unknown" to 0,

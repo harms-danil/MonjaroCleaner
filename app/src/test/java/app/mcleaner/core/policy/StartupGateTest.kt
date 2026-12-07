@@ -29,4 +29,24 @@ class StartupGateTest {
         assertFalse(StartupGate.missedStart(bootCount = 42, lastStartedBoot = 41, uptimeMs = 4 * 60_000L, keepRunning = false))
         assertFalse(StartupGate.missedStart(bootCount = null, lastStartedBoot = 41, uptimeMs = 4 * 60_000L, keepRunning = true))
     }
+
+    @Test
+    fun `without BOOT_COUNT the kernel boot id tells boots apart`() {
+        assertEquals(42, StartupGate.bootKey(42, "0f8fad5b-d9cb-469f-a165-70867728950e"))
+        val a = StartupGate.bootKey(null, "0f8fad5b-d9cb-469f-a165-70867728950e\n")
+        val b = StartupGate.bootKey(null, "7c9e6679-7425-40de-944b-e07fc1f90ae7")
+        org.junit.Assert.assertNotNull(a)
+        org.junit.Assert.assertTrue(a!! >= 0)
+        org.junit.Assert.assertNotEquals(a, b)
+        assertEquals(a, StartupGate.bootKey(null, "0f8fad5b-d9cb-469f-a165-70867728950e"))
+        assertEquals(null, StartupGate.bootKey(null, ""))
+        assertEquals(null, StartupGate.bootKey(null, null))
+    }
+
+    @Test
+    fun `boot id keys are not shown as a boot number`() {
+        assertEquals("12", StartupGate.shownBoot(12))
+        assertEquals(null, StartupGate.shownBoot(StartupGate.bootKey(null, "0f8fad5b-d9cb-469f-a165-70867728950e")))
+        assertEquals(null, StartupGate.shownBoot(null))
+    }
 }

@@ -15,13 +15,16 @@ object AutoBoostScheduler {
     private const val PERIODIC_NAME = "auto-boost-periodic"
     const val KEY_SOURCE = "source"
 
-    /** Boot and wake both land here; REPLACE keeps only the latest trigger. Cooldown is checked when the work runs. */
-    fun schedule(context: Context, delayMs: Long) {
+    /**
+     * Boot and wake both land here. Wake keeps a boost that is already waiting or running (KEEP: replacing would
+     * cancel it half-way); the boot replaces work left from the previous drive. Cooldown is checked when it runs.
+     */
+    fun schedule(context: Context, delayMs: Long, replace: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<AutoBoostWorker>()
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
             .setInputData(workDataOf(KEY_SOURCE to BoostSource.AUTO.name))
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
     /**

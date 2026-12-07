@@ -87,9 +87,16 @@ fun AppsScreen() {
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.openApp(app)
         vm.consumeUnfrozen()
     }
-    LaunchedEffect(full) { vm.reload() }
+    LaunchedEffect(full) { vm.onMode(full) }
+    LaunchedEffect(ui.openDetails) {
+        val pkg = ui.openDetails ?: return@LaunchedEffect
+        vm.detailsOpened(pkg, SystemScreens.appDetails(context, pkg))
+    }
     // A search is for right now: leaving the tab or the app starts the next visit with the full list.
-    DisposableEffect(Unit) { onDispose { vm.setQuery("") } }
+    DisposableEffect(Unit) {
+        vm.screenShown()
+        onDispose { vm.setQuery(""); vm.cancelDetails() }
+    }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { vm.setQuery("") }
     // Back from the system app page (where the internal cache is cleared): show fresh numbers.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.reloadIfStale() }
@@ -99,9 +106,9 @@ fun AppsScreen() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(ui.sort == AppSort.NAME, { vm.setSort(AppSort.NAME) }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
                 FilterChip(ui.sort == AppSort.MEMORY, { vm.setSort(AppSort.MEMORY) }, { Text(tr("По памяти", "By memory")) }, Modifier.heightIn(min = 48.dp))
-                FilterChip(ui.sort == AppSort.CPU, { vm.setSort(AppSort.CPU) }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp), enabled = full)
+                FilterChip(ui.sort == AppSort.CPU, { vm.setSort(AppSort.CPU) }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp), enabled = full || ui.sort == AppSort.CPU)
                 FilterChip(ui.sort == AppSort.CACHE, { vm.setSort(AppSort.CACHE) }, { Text(tr("По кэшу", "By cache")) }, Modifier.heightIn(min = 48.dp))
-                FilterChip(ui.onlyRunning, { vm.setOnlyRunning(!ui.onlyRunning) }, { Text(tr("Только работающие", "Running only")) }, Modifier.heightIn(min = 48.dp), enabled = full)
+                FilterChip(ui.onlyRunning, { vm.setOnlyRunning(!ui.onlyRunning) }, { Text(tr("Только работающие", "Running only")) }, Modifier.heightIn(min = 48.dp), enabled = full || ui.onlyRunning)
                 FilterChip(ui.hideSystem, { vm.setHideSystem(!ui.hideSystem) }, { Text(tr("Без системных", "No system apps")) }, Modifier.heightIn(min = 48.dp))
                 SearchField(ui.query, vm::setQuery, Modifier.weight(1f))
                 IconButton(onClick = vm::reload, enabled = !ui.loading, modifier = Modifier.size(MinTouch)) {
@@ -141,9 +148,10 @@ fun AppsScreen() {
                             whitelisted = app.packageName in whitelist,
                             loadIcon = vm::icon,
                             canClose = full && vm.canClose(app),
+                            busy = app.packageName in ui.busy,
                             onClose = { vm.stop(app) },
                             onCache = {
-                                if (full) vm.clearCache(app) { SystemScreens.appDetails(context, app.packageName) }
+                                if (full) vm.clearCache(app)
                                 else SystemScreens.appDetails(context, app.packageName)
                             },
                             onClick = { selected = app },
@@ -200,7 +208,7 @@ fun AppsScreen() {
             canFreeze = vm.canFreeze(app),
             onDismiss = { selected = null },
             onStop = { vm.stop(app) },
-            onClearCache = { vm.clearCache(app) { SystemScreens.appDetails(context, app.packageName) } },
+            onClearCache = { vm.clearCache(app) },
             onFreeze = { vm.freeze(app) },
             onUnfreeze = { vm.unfreeze(app, open = false) },
             onWhitelist = { vm.setWhitelisted(app, it) },
@@ -226,6 +234,7 @@ private fun AppRow(
     whitelisted: Boolean,
     loadIcon: suspend (String) -> ImageBitmap?,
     canClose: Boolean,
+    busy: Boolean,
     onClose: () -> Unit,
     onCache: () -> Unit,
     onClick: () -> Unit,
@@ -258,11 +267,11 @@ private fun AppRow(
                 tint = if (whitelisted) Palette.Good else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        OutlinedButton(onClick = onClose, enabled = canClose, modifier = Modifier.width(ACTION_WIDTH).heightIn(min = 48.dp)) {
+        OutlinedButton(onClick = onClose, enabled = canClose && !busy, modifier = Modifier.width(ACTION_WIDTH).heightIn(min = 48.dp)) {
             Text(tr("Закрыть", "Close"), fontSize = 15.sp, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
-        OutlinedButton(onClick = onCache, modifier = Modifier.width(ACTION_WIDTH).heightIn(min = 48.dp)) {
+        OutlinedButton(onClick = onCache, enabled = !busy, modifier = Modifier.width(ACTION_WIDTH).heightIn(min = 48.dp)) {
             Text(tr("Кэш", "Cache"), fontSize = 15.sp, maxLines = 1)
         }
     }

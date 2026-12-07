@@ -167,7 +167,8 @@ fun AutostartScreen() {
 @Composable
 private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: Boolean, vm: AutostartViewModel) {
     val wanted = app.packageName !in off
-    val toggle = vm.canToggle(app)
+    // A protected app listed earlier (or from a settings file) can still be switched back on.
+    val toggle = vm.canToggle(app) || !wanted
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,6 +187,12 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
                 fontSize = 13.sp,
             )
             Text(reasonText(ui.reasons[app.packageName], ui.labels), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            if (vm.isProtected(app)) {
+                Text(
+                    tr("Нужно машине (спецвозможности, лаунчер или клавиатура) — MCleaner его не останавливает.", "The car needs it (accessibility, launcher or keyboard) — MCleaner does not stop it."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                )
+            }
             if (toggle && wanted && app.state == AutostartState.STOPPED) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Остановлено (например, «Ускорить») — не запустится, пока его не откроют.", "Stopped (e.g. by Boost) — will not start until it is opened."), color = Palette.Warn, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
@@ -212,7 +219,8 @@ private fun HistoryRow(rec: app.mcleaner.core.autostart.BootRecord, labels: Map<
     }
     val byReason = rec.reasons.filterKeys { it in shownPackages }.entries.groupBy({ it.value }, { labels[it.key] ?: it.key })
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(tr("Включение ${rec.boot ?: "?"} · $date · $selfText", "Boot ${rec.boot ?: "?"} · $date · $selfText"))
+        val n = app.mcleaner.core.policy.StartupGate.shownBoot(rec.boot)
+        Text(tr("Включение ${n ?: "?"} · $date · $selfText", "Boot ${n ?: "?"} · $date · $selfText"))
         if (!rec.coversBoot) Text(tr("журнал к снимку уже не помнил момент включения", "the log no longer reached the start at snapshot time"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         byReason.entries.sortedBy { app.mcleaner.core.autostart.AutostartHistory.key(it.key) }.forEach { (reason, apps) ->
             Text(

@@ -29,4 +29,13 @@ class CpuInfoParserTest {
     fun `garbage gives nothing`() {
         assertEquals(emptyMap<String, Double>(), CpuInfoParser.perPackage("Permission Denial", setOf("a.b")))
     }
+
+    @Test
+    fun `new and gone processes are marked with plus and minus and still counted`() {
+        val marked = """
+              +12% 4321/com.example.game: 10% user + 2% kernel
+              -3% 4322/com.example.old: 3% user + 0% kernel
+        """.trimIndent()
+        assertEquals(mapOf("com.example.game" to 12.0, "com.example.old" to 3.0), CpuInfoParser.perPackage(marked, setOf("com.example.game", "com.example.old")))
+    }
 }

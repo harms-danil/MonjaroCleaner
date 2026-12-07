@@ -53,6 +53,14 @@ object AutostartPolicy {
         val pkg = app.packageName
         return !app.isSystem && pkg != selfPackage && pkg != BoostPolicy.SHIZUKU_PACKAGE && !BoostPolicy.isCarSystem(pkg)
     }
+
+    /**
+     * Checked again when MCleaner actually stops an app (the list may come from an imported or shared-storage
+     * backup): [protected] = accessibility services, notification listeners, launchers, keyboard. Android 9
+     * turns off an accessibility service for good when its app is force-stopped.
+     */
+    fun mayKeepStopped(app: AutostartApp, selfPackage: String, protected: Set<String>): Boolean =
+        canToggle(app, selfPackage) && app.packageName !in protected
 }
 
 /** How a process got started in this boot. */

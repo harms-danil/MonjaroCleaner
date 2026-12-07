@@ -69,4 +69,22 @@ class DumpsysStateParsersTest {
         assertEquals(emptySet<String>(), DumpsysStateParsers.foregroundServicePackages(""))
         assertEquals(emptySet<String>(), DumpsysStateParsers.activeMediaSessionPackages(""))
     }
+
+    @Test
+    fun visibleActivities_includeNotFocused() {
+        val out = """
+            ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+              * Hist #0: ActivityRecord{1 u0 ru.yandex.yandexnavi/.Main t5}
+                  packageName=ru.yandex.yandexnavi processName=ru.yandex.yandexnavi
+                  keysPaused=false inHistory=true visible=true sleeping=false idle=true
+              * Hist #0: ActivityRecord{2 u0 com.example.hidden/.Main t6}
+                  packageName=com.example.hidden processName=com.example.hidden
+                  keysPaused=false inHistory=true visible=false sleeping=false idle=true
+              mFocusedStack=ActivityStack{e1 stackId=2 type=standard mode=fullscreen visible=true translucent=false, 1 tasks}
+        """.trimIndent()
+        assertEquals(setOf("ru.yandex.yandexnavi"), DumpsysStateParsers.visiblePackages(out))
+        // The same after the shell-side filter MCleaner really uses.
+        val grep = Regex(DumpsysStateParsers.ACTIVITIES_FILTER)
+        assertEquals(setOf("ru.yandex.yandexnavi"), DumpsysStateParsers.visiblePackages(out.lines().filter { grep.containsMatchIn(it) }.joinToString("\n")))
+    }
 }

@@ -68,14 +68,26 @@ ok "Устройство: $(dsh getprop ro.product.manufacturer) $(dsh getprop r
 # Скачивает APK последнего релиза репозитория $1 (имя файла — регулярка $2) во временную папку,
 # печатает путь. Сообщения — в stderr, чтобы не смешаться с путём.
 download_latest() {
-  local repo="$1" pattern="$2" url dir
+  local repo="$1" pattern="$2" url dir json want got file
   command -v curl >/dev/null || { warn "Нет curl — не могу скачать $repo" >&2; return 0; }
-  url="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null \
-    | grep -oE '"browser_download_url": *"[^"]+"' | cut -d'"' -f4 | grep -E "$pattern" | head -1 || true)"
+  json="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null || true)"
+  url="$(grep -oE '"browser_download_url": *"[^"]+"' <<<"$json" | cut -d'"' -f4 | grep -E "$pattern" | head -1 || true)"
   [[ -n "$url" ]] || { warn "Не нашёл APK в последнем релизе $repo" >&2; return 0; }
   dir="${TMPDIR:-/tmp}/mcleaner-setup"; mkdir -p "$dir"
+  file="$dir/$(basename "$url")"
   say "Скачиваю $(basename "$url")" >&2
-  curl -fsSL -o "$dir/$(basename "$url")" "$url" && echo "$dir/$(basename "$url")"
+  curl -fsSL -o "$file" "$url" || return 0
+  # В описании релизов MCleaner есть SHA-256 файла: оборванную или подменённую загрузку не ставим.
+  want="$(grep -oE 'SHA-256: `[0-9a-f]{64}`' <<<"$json" | head -1 | grep -oE '[0-9a-f]{64}' || true)"
+  if [[ -n "$want" ]]; then
+    got="$(shasum -a 256 "$file" | cut -d' ' -f1)"
+    if [[ "$got" != "$want" ]]; then
+      warn "$(basename "$file"): контрольная сумма не совпала с релизом — файл не установлен" >&2
+      mv "$file" "$file.bad"; return 0
+    fi
+    ok "$(basename "$file"): контрольная сумма совпала" >&2
+  fi
+  echo "$file"
 }
 install_apk() { # $1 = путь, $2 = имя для вывода
   say "Устанавливаю $2 ($(basename "$1"))"

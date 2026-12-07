@@ -61,7 +61,7 @@ fun MaintenanceScreen() {
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle(null)
     val full = shizuku == ShizukuState.READY
-    val running = progress != null
+    val running = ui.working || progress != null
     val snackbar = remember { SnackbarHostState() }
     var picking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui.message) {
@@ -126,7 +126,7 @@ fun MaintenanceScreen() {
                     ui.suggestions.forEach { (pkg, times) ->
                         Row(Modifier.fillMaxWidth().heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
                             Text(ui.labels[pkg] ?: pkg, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(tr("$times раз", "$times times"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+                            Text(app.mcleaner.core.i18n.count(times, "раз", "раза", "раз", "time", "times"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
                             OutlinedButton(onClick = { vm.setNoBackground(pkg, true) }, enabled = full, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Ограничить", "Restrict")) }
                         }
                     }

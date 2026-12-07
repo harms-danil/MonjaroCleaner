@@ -34,12 +34,13 @@ class AutostartSnapshotWorker(context: Context, params: WorkerParameters) : Coro
     companion object {
         private const val NAME = "autostart-snapshot"
 
-        fun enqueue(context: Context) {
+        /** [replace] at the start of a boot: a snapshot left from the previous drive would run too early. */
+        fun enqueue(context: Context, replace: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<AutostartSnapshotWorker>()
                 .setInitialDelay(2, TimeUnit.MINUTES)
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 60, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(NAME, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
     }
 }

@@ -26,8 +26,15 @@ class AutostartEnforceWorker(context: Context, params: WorkerParameters) : Corou
         val ready = withTimeoutOrNull(60_000) { c.shizuku.state.first { it == ShizukuState.READY } } != null
         L.i("Autostart", "enforce ${off.size} app(s), Shizuku ready $ready, attempt $runAttemptCount")
         if (!ready) return if (runAttemptCount < 3) Result.retry() else Result.success()
-        val stopped = c.autostart.apps().filter { it.packageName in off && !it.stopped }
-        stopped.forEach { c.autostart.keepFromStarting(it.packageName) }
+        val protected = c.carProtectedPackages()
+        val listed = c.autostart.apps().filter { it.packageName in off }
+        // Listed but protected (e.g. from an imported settings file): take it off the list instead of stopping it.
+        listed.filter { !app.mcleaner.core.autostart.AutostartPolicy.mayKeepStopped(it, applicationContext.packageName, protected) }.forEach {
+            L.w("Autostart", "${it.packageName} is protected: removed from the no-autostart list")
+            c.settings.setNoAutostart(it.packageName, false)
+        }
+        listed.filter { !it.stopped && app.mcleaner.core.autostart.AutostartPolicy.mayKeepStopped(it, applicationContext.packageName, protected) }
+            .forEach { c.autostart.keepFromStarting(it) }
         return Result.success()
     }
 

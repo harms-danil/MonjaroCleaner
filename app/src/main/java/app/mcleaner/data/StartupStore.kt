@@ -8,8 +8,10 @@ class StartupStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("startup", Context.MODE_PRIVATE)
 
     /** Settings.Global.BOOT_COUNT: grows by one with every boot of the unit; null if the firmware hides it. */
-    fun bootCount(): Int? = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }
-        .getOrDefault(-1).takeIf { it >= 0 }
+    fun bootCount(): Int? = app.mcleaner.core.policy.StartupGate.bootKey(
+        runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1).takeIf { it >= 0 },
+        runCatching { java.io.File("/proc/sys/kernel/random/boot_id").readText() }.getOrNull(),
+    )
 
     val lastStartedBoot: Int? get() = prefs.getInt(KEY_BOOT, -1).takeIf { it >= 0 }
     val lastTrigger: String? get() = prefs.getString(KEY_TRIGGER, null)

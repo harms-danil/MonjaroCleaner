@@ -104,4 +104,40 @@ class JunkCleanerTest {
         assertEquals(0, removed)
         assertTrue(fake.calls.isEmpty())
     }
+
+    @Test
+    fun scan_keepsCachesOfAppsInUse_andAllAppCachesWhenUnknown() = runTest {
+        val root = tmp.root.path
+        val fake = FakePrivileged()
+        fake.responses["du -s -k '$root/Android/data'/*/cache 2>/dev/null"] = ShellResult(
+            0,
+            "2048\t$root/Android/data/com.example.game/cache\n100\t$root/Android/data/com.example.player/cache\n",
+        )
+        val inUse = cleaner(fake).scan(whitelist, inUse = setOf("com.example.player")).map { it.path.removePrefix("$root/") }
+        assertEquals(listOf("Android/data/com.example.game/cache"), inUse)
+        val unknown = cleaner(fake).scan(whitelist, inUse = null).map { it.path.removePrefix("$root/") }
+        assertEquals(emptyList<String>(), unknown)
+    }
+
+    @Test
+    fun delete_skipsCacheOfAppNowInUse() = runTest {
+        val fake = FakePrivileged()
+        val items = listOf(JunkItem("/s/Android/data/com.x.y/cache", 10, JunkCategory.TEMP), JunkItem("/s/Android/data/com.z.w/cache", 10, JunkCategory.TEMP))
+        assertEquals(1, cleaner(fake).delete(items, inUse = setOf("com.z.w")))
+        assertEquals(listOf("rm -rf '/s/Android/data/com.x.y/cache'"), fake.calls)
+    }
+
+    @Test
+    fun scan_neverOffersMCleanerOrShizukuCache() = runTest {
+        val root = tmp.root.path
+        val fake = FakePrivileged()
+        fake.responses["du -s -k '$root/Android/data'/*/cache 2>/dev/null"] = ShellResult(
+            0,
+            "10\t$root/Android/data/app.mcleaner/cache\n10\t$root/Android/data/moe.shizuku.privileged.api/cache\n10\t$root/Android/data/com.example.game/cache\n",
+        )
+        val c = JunkCleaner(fake, JunkScanner(now = { later }), root = { tmp.root }, selfPackage = "app.mcleaner")
+        assertEquals(listOf("Android/data/com.example.game/cache"), c.scan(whitelist).map { it.path.removePrefix("$root/") })
+        val items = listOf(JunkItem("/s/Android/data/app.mcleaner/cache", 10, JunkCategory.TEMP), JunkItem("/s/Android/data/moe.shizuku.privileged.api/cache", 10, JunkCategory.TEMP))
+        assertEquals(0, c.delete(items))
+    }
 }

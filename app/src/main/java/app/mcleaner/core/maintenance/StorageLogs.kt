@@ -8,6 +8,18 @@ sealed interface TrimEvent {
 }
 
 object VoldTrimLog {
+    private val deviceTime = Regex("""^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$""")
+
+    /**
+     * vold's lines since [dateOut] (`date +'%m-%d %H:%M:%S.000'` taken just before `sm fstrim`). Counting lines
+     * does not work: ECARX floods the log and old vold lines roll out while the trim runs. Null: unusable time.
+     */
+    fun sinceCommand(dateOut: String): String? {
+        val t = dateOut.trim()
+        if (!deviceTime.matches(t)) return null
+        return "logcat -d -t '$t' -s vold 2>/dev/null"
+    }
+
     private val started = Regex("""Starting trim of (\S+)""")
     private val trimmed = Regex("""Trimmed (\d+) bytes on (\S+) in (\d+)ms""")
     private val failed = Regex("""Trim failed on ([^:\s]+): (.+)$""")

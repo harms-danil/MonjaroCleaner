@@ -27,11 +27,8 @@ class HistoryStore(context: Context) {
         val list = BoostHistory.append(ensureLoaded(), record)
         _records.value = list
         withContext(Dispatchers.IO) {
-            runCatching {
-                val tmp = File(file.path + ".tmp")
-                tmp.writeText(BoostHistory.encode(list))
-                tmp.renameTo(file)
-            }
+            runCatching { app.mcleaner.core.io.DurableFile.write(file, BoostHistory.encode(list)) }
+                .onFailure { app.mcleaner.core.log.L.w("History", "boost history not saved", it) }
         }
     }
 

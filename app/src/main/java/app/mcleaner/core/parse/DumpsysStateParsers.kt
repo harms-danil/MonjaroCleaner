@@ -55,6 +55,25 @@ object DumpsysStateParsers {
     fun resumedPackages(dumpsysActivities: String): Set<String> =
         resumed.findAll(dumpsysActivities).map { it.groupValues[1] }.toSet()
 
+    /**
+     * Packages with a visible activity (`dumpsys activity activities`): a navigator on screen next to another
+     * app is visible but not resumed on Android 9.
+     */
+    /** Lines of `dumpsys activity activities` the busy probe keeps (grep -E on the shell side; also a Kotlin regex). */
+    const val ACTIVITIES_FILTER = """ACTIVITY MANAGER ACTIVITIES|ResumedActivity:|\* Hist #|packageName=|inHistory=true"""
+
+    fun visiblePackages(dumpsysActivities: String): Set<String> {
+        val result = mutableSetOf<String>()
+        var pkg: String? = null
+        for (line in dumpsysActivities.lineSequence()) {
+            val t = line.trim()
+            if (t.startsWith("packageName=")) pkg = t.removePrefix("packageName=").substringBefore(' ')
+            else if (t.startsWith("* Hist #")) pkg = null
+            else if ("inHistory=true" in t && " visible=true" in t) pkg?.let { result += it }
+        }
+        return result
+    }
+
     private val resumed = Regex("""(?m)^\s*m?ResumedActivity: ActivityRecord\{\S+ u\d+ ([^/\s]+)/""")
 
     /** A real `dumpsys activity services` always lists ServiceRecords; anything else means "unknown". */

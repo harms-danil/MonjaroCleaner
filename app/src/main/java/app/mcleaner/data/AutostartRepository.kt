@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import app.mcleaner.core.autostart.AutostartApp
 import app.mcleaner.core.autostart.AutostartLog
+import app.mcleaner.core.autostart.AutostartPolicy
 import app.mcleaner.core.autostart.BootReceiver
 import app.mcleaner.core.autostart.StartReason
 import app.mcleaner.core.log.L
@@ -52,7 +53,7 @@ class AutostartRepository(
             val before = history()
             val after = app.mcleaner.core.autostart.AutostartHistory.put(before, record)
             if (after != before) {
-                historyFile.writeText(app.mcleaner.core.autostart.AutostartHistory.encode(after))
+                app.mcleaner.core.io.DurableFile.write(historyFile, app.mcleaner.core.autostart.AutostartHistory.encode(after))
                 val thirdParty = s.apps.filter { !it.isSystem }.joinToString("\n") { a ->
                     "${a.packageName}: ${app.mcleaner.core.autostart.AutostartHistory.key(s.reasons[a.packageName] ?: app.mcleaner.core.autostart.StartReason.Unknown)}, ${a.state}"
                 }
@@ -117,8 +118,15 @@ class AutostartRepository(
      * signals (boot, Bluetooth, time) until it is opened. Not while it is in use: it would cut music or a route.
      * Returns false when it was left running for now.
      */
-    suspend fun keepFromStarting(pkg: String): Boolean {
+    suspend fun keepFromStarting(app: AutostartApp): Boolean {
         if (!privileged.isAvailable) return false
+        val pkg = app.packageName
+        // Checked here, not only on the screen: the list may come from an imported or shared-storage backup.
+        val protected = apps.carUsabilityPackages() + apps.freezeProtectedPackages()
+        if (!AutostartPolicy.mayKeepStopped(app, context.packageName, protected)) {
+            L.w("Autostart", "$pkg is a system, car or protected app: not stopped")
+            return false
+        }
         val busy = apps.busyPackages()
         if (!busy.known || pkg in busy.packages) {
             L.i("Autostart", "$pkg is in use now (or the check failed): not stopped yet")

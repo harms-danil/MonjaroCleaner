@@ -22,8 +22,12 @@ class BackgroundLimiter(private val privileged: Privileged) {
         BackgroundPolicy.isRestricted(privileged.exec("cmd appops get ${shellQuote(pkg)} ${BackgroundPolicy.OP}").out)
 
     /** After a reinstall of the app or a restored backup: put back restrictions the system no longer has. */
-    suspend fun reapply(pkgs: Set<String>) {
+    suspend fun reapply(pkgs: Set<String>, allowed: (String) -> Boolean) {
         if (!privileged.isAvailable) return
-        for (pkg in pkgs) if (state(pkg) == false) set(pkg, true)
+        for (pkg in pkgs) {
+            // The list may come from an imported or shared-storage backup: never restrict what the car needs.
+            if (!allowed(pkg)) { L.w("NoBackground", "$pkg: not restricted (protected app)"); continue }
+            if (state(pkg) == false) set(pkg, true)
+        }
     }
 }

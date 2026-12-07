@@ -148,7 +148,7 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         )
         val media = privileged.exec("dumpsys media_session")
         val activities = privileged.exec(
-            "dumpsys activity activities | grep -E 'ACTIVITY MANAGER ACTIVITIES|ResumedActivity:'",
+            "dumpsys activity activities | grep -E '${DumpsysStateParsers.ACTIVITIES_FILTER}'",
         )
         val known = services.ok && DumpsysStateParsers.looksLikeServices(services.out) &&
             media.ok && DumpsysStateParsers.looksLikeMediaSessions(media.out) &&
@@ -158,6 +158,8 @@ class AppsRepository(private val context: Context, private val privileged: Privi
             // Every session, not only playing: a paused player keeps its queue and position.
             addAll(ProtectedPackages.mediaSessionPackages(media.out))
             addAll(DumpsysStateParsers.resumedPackages(activities.out))
+            // Visible next to the focused app (split screen, second display) is in use too.
+            addAll(DumpsysStateParsers.visiblePackages(activities.out))
         }
         return BusyProbe(packages, known)
     }

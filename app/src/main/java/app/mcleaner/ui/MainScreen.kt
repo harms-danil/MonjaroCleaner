@@ -80,7 +80,7 @@ fun MainScreen() {
             c.apps.ensureGrants()
             runCatching { c.syncSettingsBackup() } // file access may have just been granted; I/O runs on Dispatchers.IO
             c.updates.cleanupStaged()
-            runCatching { c.backgroundLimiter.reapply(c.settings.current().noBackground) }
+            runCatching { c.backgroundLimiter.reapply(c.settings.current().noBackground, c.backgroundRestrictable()) }
         }
         if (previous == ShizukuState.READY.ordinal && shizuku != ShizukuState.READY) {
             Toast.makeText(context, tr("Shizuku остановлен — базовый режим", "Shizuku stopped — basic mode"), Toast.LENGTH_LONG).show()

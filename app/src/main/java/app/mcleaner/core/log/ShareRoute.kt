@@ -8,6 +8,21 @@ enum class ShareRoute {
         const val ZIP_NAME = "mcleaner-log.zip"
 
         /** [requestLine]: `GET /path HTTP/1.1`. */
+        /**
+         * The HTTP request line, at most [max] bytes: a client sending an endless line without a newline must not
+         * grow memory. Null: nothing usable.
+         */
+        fun readRequestLine(input: java.io.InputStream, max: Int = 4096): String? {
+            val buf = java.io.ByteArrayOutputStream()
+            while (buf.size() <= max) {
+                val b = input.read()
+                if (b < 0) return null
+                if (b == '\n'.code) return buf.toString(Charsets.ISO_8859_1.name()).trimEnd('\r')
+                buf.write(b)
+            }
+            return null
+        }
+
         fun of(requestLine: String, token: String): ShareRoute {
             val parts = requestLine.trim().split(' ')
             if (parts.size < 2) return NOT_FOUND

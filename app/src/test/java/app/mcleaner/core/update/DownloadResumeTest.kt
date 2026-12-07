@@ -14,14 +14,16 @@ class DownloadResumeTest {
     @Test
     fun `a full answer or a range from the wrong place starts over`() {
         assertEquals(DownloadResume.Decision.RESTART, DownloadResume.decide(partBytes = 1000, code = 200, contentRange = null))
-        assertEquals(DownloadResume.Decision.RESTART, DownloadResume.decide(partBytes = 1000, code = 206, contentRange = "bytes 0-4999/5000"))
+        // A 206 from another place cannot be written at offset 0: the part is dropped and fetched again whole.
+        assertEquals(DownloadResume.Decision.DISCARD, DownloadResume.decide(partBytes = 1000, code = 206, contentRange = "bytes 0-4999/5000"))
         assertEquals(DownloadResume.Decision.RESTART, DownloadResume.decide(partBytes = 0, code = 200, contentRange = null))
     }
 
     @Test
     fun `range past the end means the part is already complete`() {
         assertEquals(DownloadResume.Decision.COMPLETE, DownloadResume.decide(partBytes = 5000, code = 416, contentRange = "bytes */5000"))
-        assertEquals(DownloadResume.Decision.RESTART, DownloadResume.decide(partBytes = 6000, code = 416, contentRange = "bytes */5000"))
+        // The file on GitHub was replaced by a smaller one: a 416 has no body, the part must go.
+        assertEquals(DownloadResume.Decision.DISCARD, DownloadResume.decide(partBytes = 6000, code = 416, contentRange = "bytes */5000"))
     }
 
     @Test
@@ -39,6 +41,7 @@ class DownloadResumeTest {
         assertTrue(DownloadResume.retryable(HttpStatusException(503)))
         assertFalse(DownloadResume.retryable(HttpStatusException(404)))
         assertFalse(DownloadResume.retryable(java.io.FileNotFoundException("no access")))
+        assertTrue(DownloadResume.retryable(PartDiscardedException()))
     }
 
     @Test

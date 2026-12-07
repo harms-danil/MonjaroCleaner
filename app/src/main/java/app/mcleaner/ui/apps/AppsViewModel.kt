@@ -44,6 +44,10 @@ data class AppsUi(
     val cacheStuck: CacheStuck? = null,
     /** Just unfrozen: the screen offers «Открыть». */
     val unfrozen: AppInfo? = null,
+    /** Packages with an action running now: their buttons are off, so a double tap does not run it twice. */
+    val busy: Set<String> = emptySet(),
+    /** One-shot: the screen opens this app's system page (the ViewModel holds no Activity) and reports back. */
+    val openDetails: String? = null,
 ) {
     val visible: List<AppInfo>
         get() = apps
@@ -81,8 +85,18 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
     private var loadedAt = 0L
     private var loadJob: kotlinx.coroutines.Job? = null
 
+    private var reloadAgain = false
+
+    /**
+     * One load at a time; a request during a load (Shizuku became ready, «Закрыть» finished) is not dropped but
+     * runs once more after it, so the list never keeps data from before the change.
+     */
     fun reload() {
-        if (loadJob?.isActive == true) return
+        if (loadJob?.isActive == true) {
+            reloadAgain = true
+            return
+        }
+        reloadAgain = false
         _ui.value = _ui.value.copy(loading = true)
         loadJob = viewModelScope.launch {
             try {
@@ -91,9 +105,31 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
                 _ui.value = _ui.value.copy(apps = apps, freezeProtected = protected)
                 loadedAt = android.os.SystemClock.elapsedRealtime()
             } finally {
-                _ui.value = _ui.value.copy(loading = false)
+                if (!reloadAgain) _ui.value = _ui.value.copy(loading = false)
             }
+        }.also { job -> job.invokeOnCompletion { if (reloadAgain) viewModelScope.launch { reload() } } }
+    }
+
+    private suspend fun awaitLoads() {
+        while (true) {
+            val j = loadJob ?: return
+            if (!j.isActive && !reloadAgain) return
+            j.join()
+            kotlinx.coroutines.yield() // let a queued reload start
         }
+    }
+
+    private var lastFull: Boolean? = null
+
+    /**
+     * The screen is shown, or Shizuku came or went. A mode change reloads (memory and CPU appear or vanish) and
+     * drops the full-mode-only filter and sort, which basic mode could not undo; a plain revisit reloads only if stale.
+     */
+    fun onMode(full: Boolean) {
+        val changed = lastFull != null && lastFull != full
+        lastFull = full
+        if (!full) _ui.value = _ui.value.copy(onlyRunning = false, sort = if (_ui.value.sort == AppSort.CPU) AppSort.MEMORY else _ui.value.sort)
+        if (changed) reload() else reloadIfStale()
     }
 
     /** On return to the screen: skip if the list was loaded a moment ago (first show, quick tab switches). */
@@ -103,9 +139,9 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
             // Back from the system app page: reload now and see whether the cache went down.
             awaitingCache = null
             viewModelScope.launch {
-                loadJob?.join()
+                awaitLoads()
                 reload()
-                loadJob?.join()
+                awaitLoads()
                 val after = _ui.value.apps.firstOrNull { it.packageName == waiting.packageName }?.cacheBytes
                 L.i("Apps", "cache of ${waiting.packageName}: ${waiting.cacheBytes} -> $after")
                 if (app.mcleaner.core.policy.CacheCheck.notCleared(waiting.cacheBytes, after)) {
@@ -114,6 +150,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
             }
             return
         }
+        if (loadJob?.isActive == true) return // a load is running: it is fresh
         if (android.os.SystemClock.elapsedRealtime() - loadedAt > STALE_MS) reload()
     }
 
@@ -147,7 +184,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
     /** «Закрыть»: running now and allowed to be stopped by hand. */
     fun canClose(app: AppInfo): Boolean = BoostPolicy.canClose(app, selfPackage)
 
-    fun stop(app: AppInfo) = act(tr("${app.label}: закрыто", "${app.label}: closed"), tr("${app.label}: не удалось закрыть", "${app.label}: could not close")) {
+    fun stop(app: AppInfo) = act(app.packageName, tr("${app.label}: закрыто", "${app.label}: closed"), tr("${app.label}: не удалось закрыть", "${app.label}: could not close")) {
         c.shizuku.exec("am force-stop ${shellQuote(app.packageName)}").ok.also { ok ->
             if (ok) c.shizuku.removeTasks(listOf(app.packageName), c.apps.currentUser())
             c.apps.invalidateMemory()
@@ -165,8 +202,20 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
         _ui.value = _ui.value.copy(cacheStuck = null)
     }
 
-    fun clearCache(app: AppInfo, openSystemPage: () -> Boolean) {
+    /** Waiting for the screen to open the system page for this app's internal cache. */
+    private var pageFor: AppInfo? = null
+
+    /** The Apps screen is on display; set and cleared by the screen. */
+    private var screenShown = false
+
+    fun screenShown() {
+        screenShown = true
+    }
+
+    fun clearCache(app: AppInfo) {
+        if (!start(app.packageName)) return
         viewModelScope.launch {
+            try {
             val ok = runCatching { c.cacheCleaner.clearOne(app.packageName, c.apps.currentUser()) }.getOrDefault(false)
             L.i("Apps", "clear cache ${app.packageName}: internal ${if (ok) "cleared" else "refused"}")
             if (ok) {
@@ -177,27 +226,60 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
                     message = (if (ext.bytes > 0) tr("Внешний кэш очищен (${Formatters.bytes(ext.bytes)}). ", "External cache cleared (${Formatters.bytes(ext.bytes)}). ") else "") +
                         tr("Внутренний — в системной карточке: «Хранилище» → «Очистить кэш»", "Internal cache: Storage → Clear cache in the system page"),
                 )
-                val opened = openSystemPage()
-                L.i("Apps", "system app page for ${app.packageName}: opened $opened, cache before ${app.cacheBytes}")
-                if (opened) {
-                    awaitingCache = app
-                } else {
-                    _ui.value = _ui.value.copy(cacheStuck = CacheStuck(app.packageName, app.label, app.cacheBytes ?: 0, pageOpened = false))
+                if (screenShown) {
+                    pageFor = app
+                    _ui.value = _ui.value.copy(openDetails = app.packageName)
                 }
             }
             reload()
+            } finally {
+                done(app.packageName)
+            }
         }
     }
 
-    fun freeze(app: AppInfo) = act(tr("${app.label}: заморожено", "${app.label}: frozen"), tr("${app.label}: не удалось заморозить", "${app.label}: could not freeze")) {
+    /** The screen went away before opening the page: do not pop it open on the next visit. */
+    fun cancelDetails() {
+        screenShown = false
+        pageFor = null
+        _ui.value = _ui.value.copy(openDetails = null)
+    }
+
+    /** The screen opened (or could not open) the system page asked for in [AppsUi.openDetails]. */
+    fun detailsOpened(pkg: String, opened: Boolean) {
+        _ui.value = _ui.value.copy(openDetails = null)
+        val app = pageFor?.takeIf { it.packageName == pkg } ?: return
+        pageFor = null
+        L.i("Apps", "system app page for $pkg: opened $opened, cache before ${app.cacheBytes}")
+        if (opened) awaitingCache = app
+        else _ui.value = _ui.value.copy(cacheStuck = CacheStuck(app.packageName, app.label, app.cacheBytes ?: 0, pageOpened = false))
+    }
+
+    /** False when an action for [pkg] is already running (a double tap). */
+    private fun start(pkg: String): Boolean {
+        if (pkg in _ui.value.busy) return false
+        _ui.value = _ui.value.copy(busy = _ui.value.busy + pkg)
+        return true
+    }
+
+    private fun done(pkg: String) {
+        _ui.value = _ui.value.copy(busy = _ui.value.busy - pkg)
+    }
+
+    fun freeze(app: AppInfo) = act(app.packageName, tr("${app.label}: заморожено", "${app.label}: frozen"), tr("${app.label}: не удалось заморозить", "${app.label}: could not freeze")) {
         // Fresh values, not the cached UI state: the launcher or keyboard may have changed meanwhile.
         c.freezeManager.freeze(app, selfPackage, c.settings.current().whitelist, c.apps.freezeProtectedPackages())
     }
 
     /** «Разморозить» lifts the freeze only; [open] («Разморозить и открыть») also starts the app. */
     fun unfreeze(app: AppInfo, open: Boolean) {
+        if (!start(app.packageName)) return
         viewModelScope.launch {
-            val ok = runCatching { c.freezeManager.unfreeze(app.packageName) }.getOrDefault(false)
+            val ok = try {
+                runCatching { c.freezeManager.unfreeze(app.packageName) }.getOrDefault(false)
+            } finally {
+                done(app.packageName)
+            }
             L.i("Apps", "unfreeze ${app.packageName}: $ok, open $open")
             if (ok) {
                 if (open) openApp(app) else _ui.value = _ui.value.copy(unfrozen = app)
@@ -235,9 +317,14 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
         }.getOrNull()?.also { icons[pkg] = it }
     }
 
-    private fun act(ok: String, fail: String, block: suspend () -> Boolean) {
+    private fun act(pkg: String, ok: String, fail: String, block: suspend () -> Boolean) {
+        if (!start(pkg)) return
         viewModelScope.launch {
-            val success = runCatching { block() }.onFailure { L.e("Apps", "action failed: $fail", it) }.getOrDefault(false)
+            val success = try {
+                runCatching { block() }.onFailure { L.e("Apps", "action failed: $fail", it) }.getOrDefault(false)
+            } finally {
+                done(pkg)
+            }
             L.i("Apps", if (success) ok else fail)
             _ui.value = _ui.value.copy(message = if (success) ok else fail)
             if (success) reload()

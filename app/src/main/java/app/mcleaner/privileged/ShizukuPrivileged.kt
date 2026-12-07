@@ -28,6 +28,8 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
     private val _state = MutableStateFlow(ShizukuState.NOT_RUNNING)
     val state: StateFlow<ShizukuState> = _state.asStateFlow()
 
+    private val serviceLock = Any()
+
     @Volatile
     private var service: IShellService? = null
     @Volatile
@@ -44,20 +46,23 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
             if (binder == null || !binder.pingBinder()) return
             L.i("Shizuku", "user service connected")
             val s = IShellService.Stub.asInterface(binder)
-            service = s
-            serviceReady.complete(s)
+            synchronized(serviceLock) {
+                service = s
+                // A deferred completed with an older service cannot take the new one: start a fresh, completed one.
+                if (!serviceReady.complete(s)) serviceReady = CompletableDeferred(s)
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             L.w("Shizuku", "user service disconnected")
-            dropService()
+            dropService(null)
         }
     }
 
     init {
         Shizuku.addBinderReceivedListenerSticky { refresh() }
         Shizuku.addBinderDeadListener {
-            dropService()
+            dropService(null)
             refresh()
         }
         Shizuku.addRequestPermissionResultListener { _, _ -> refresh() }
@@ -106,7 +111,7 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
                 ShellResult(raw.substringBefore('\n').trim().toIntOrNull() ?: -1, raw.substringAfter('\n', ""))
             } catch (t: Throwable) {
                 L.w("Shizuku", "long exec binder failed", t)
-                dropService()
+                dropService(s)
                 refresh()
                 ShellResult(-1, t.message ?: t.javaClass.simpleName)
             }
@@ -125,7 +130,7 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
                 ShellResult(code, raw.substringAfter('\n', ""))
             } catch (t: Throwable) {
                 L.w("Shizuku", "exec binder failed, rebinding", t)
-                dropService()
+                dropService(s)
                 refresh()
                 ShellResult(-1, t.message ?: t.javaClass.simpleName)
             }
@@ -138,7 +143,7 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
             try {
                 s.deleteCache(packageName, userId).also { L.d("Shell", "deleteCache $packageName user $userId -> $it") }
             } catch (t: Throwable) {
-                dropService()
+                dropService(s)
                 refresh()
                 false
             }
@@ -152,12 +157,14 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
             try {
                 s.removeTasks(packageNames.toTypedArray(), userId)
             } catch (t: Throwable) {
-                dropService()
+                dropService(s)
                 refresh()
                 return@withContext -1
             }
         }
         if (viaBinder != 0) return viaBinder.coerceAtLeast(0)
+        // Android 10+: 0 really means nothing to remove (and `am stack` is gone from Android 12).
+        if (android.os.Build.VERSION.SDK_INT > 28) return 0
         // Android 9: shell has no REMOVE_TASKS (binder returns 0), but may remove stacks.
         val stopped = packageNames.toSet()
         val orphans = RecentTasks.orphansToRestore(RecentTasks.parseRecents(exec("dumpsys activity recents").out), stopped)
@@ -176,7 +183,12 @@ class ShizukuPrivileged(private val context: Context) : Privileged {
         return withTimeoutOrNull(BIND_TIMEOUT_MS) { serviceReady.await() }
     }
 
-    private fun dropService() {
+    /**
+     * [failed]: the service a call failed on; a newer one that connected meanwhile is kept (dropping it would leave
+     * every call waiting for a connection that already came). Null: the connection is gone, whatever it was.
+     */
+    private fun dropService(failed: IShellService?) = synchronized(serviceLock) {
+        if (failed != null && service !== failed) return@synchronized
         service = null
         if (serviceReady.isCompleted) serviceReady = CompletableDeferred()
     }

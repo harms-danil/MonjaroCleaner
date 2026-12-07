@@ -79,11 +79,18 @@ if $save_token; then
 fi
 
 api() { # $1 метод, $2 url, остальное — доп. аргументы curl
+  # Токен идёт заголовком из подстановки, а не аргументом: в списке процессов (ps) его не видно.
   local m="$1" u="$2"; shift 2
   curl -sS -X "$m" "$u" \
-    -H "Authorization: Bearer $GITHUB_TOKEN" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN") \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+# The list (not /releases/tags/…) also finds a draft left by an interrupted run. An API error is an object, not a list.
+find_release() {
+  api GET "https://api.github.com/repos/$REPO/releases?per_page=50" \
+    | jq --arg t "$TAG" 'if type=="array" then (first(.[] | select(.tag_name==$t)) // {}) else error("GitHub: \(.message // .)") end'
 }
 
 if $check; then
@@ -93,11 +100,13 @@ if $check; then
   [[ "$(jq -r '.permissions.push // false' <<<"$repo")" == true ]] \
     && echo "✓ Есть право записи в $REPO — релизы публиковать можно" \
     || { echo "✗ Нет права записи в $REPO (нужно Contents: Read and write)" >&2; exit 1; }
-  echo "Релиз $TAG сейчас: $(api GET "https://api.github.com/repos/$REPO/releases/tags/$TAG" | jq -r 'if .id then "есть, файлов: \(.assets|length)" else "нет" end')"
+  now="$(find_release)" || { echo "Не удалось получить список релизов" >&2; exit 1; }
+  echo "Релиз $TAG сейчас: $(jq -r 'if .id then (if .draft then "черновик" else "есть" end) + ", файлов: \(.assets|length)" else "нет" end' <<<"$now")"
   exit 0
 fi
 
-existing="$(api GET "https://api.github.com/repos/$REPO/releases/tags/$TAG")"
+# Ищем и опубликованный релиз, и черновик, оставшийся от прерванного запуска.
+existing="$(find_release)" || { echo "Не удалось получить список релизов" >&2; exit 1; }
 if $notes_only; then
   id="$(jq -r '.id // empty' <<<"$existing")"
   [[ -n "$id" ]] || { echo "Релиза $TAG нет" >&2; exit 1; }
@@ -106,28 +115,44 @@ if $notes_only; then
   echo "Описание $TAG обновлено: $(jq -r '.html_url' <<<"$r")"
   exit 0
 fi
+
 if [[ "$(jq -r '.id // empty' <<<"$existing")" != "" ]]; then
   release="$existing"
-  echo "Релиз $TAG уже есть — добавлю файл к нему."
+  echo "Релиз $TAG уже есть$( [[ "$(jq -r '.draft' <<<"$release")" == true ]] && echo " (черновик)") — заменю файл и описание."
 else
+  # Черновик: /releases/latest не покажет релиз без APK, пока файл не загружен и не проверен.
   body="$(jq -n --arg tag "$TAG" --arg c "$COMMIT" --arg name "MCleaner $VERSION" --arg notes "$NOTES" \
-    '{tag_name:$tag, target_commitish:$c, name:$name, body:$notes, draft:false, prerelease:false}')"
+    '{tag_name:$tag, target_commitish:$c, name:$name, body:$notes, draft:true, prerelease:false}')"
   release="$(api POST "https://api.github.com/repos/$REPO/releases" -d "$body")"
   [[ "$(jq -r '.id // empty' <<<"$release")" != "" ]] || { echo "Не удалось создать релиз: $(jq -r '.message // .' <<<"$release")" >&2; exit 1; }
-  echo "Релиз $TAG создан."
+  echo "Черновик $TAG создан."
 fi
-
 release_id="$(jq -r '.id' <<<"$release")"
+
+# Новый файл грузим под временным именем: старый удаляется, только когда новый уже на месте и проверен.
+size="$(stat -f %z "$APK")"
+TMP_ASSET="$ASSET.uploading"
+stale="$(jq -r --arg n "$TMP_ASSET" '.assets[]? | select(.name==$n) | .id' <<<"$release")"
+[[ -n "$stale" ]] && api DELETE "https://api.github.com/repos/$REPO/releases/assets/$stale" >/dev/null
+upload="$(api POST "https://uploads.github.com/repos/$REPO/releases/$release_id/assets?name=$TMP_ASSET" \
+  -H "Content-Type: application/vnd.android.package-archive" --data-binary "@$APK")"
+new_id="$(jq -r '.id // empty' <<<"$upload")"
+[[ -n "$new_id" && "$(jq -r '.state' <<<"$upload")" == uploaded && "$(jq -r '.size' <<<"$upload")" == "$size" ]] \
+  || { echo "Не удалось загрузить APK: $(jq -r '.message // .' <<<"$upload")" >&2; exit 1; }
+
 old_asset="$(jq -r --arg n "$ASSET" '.assets[]? | select(.name==$n) | .id' <<<"$release")"
 if [[ -n "$old_asset" ]]; then
-  echo "Файл $ASSET уже приложен — заменяю."
+  echo "Файл $ASSET уже был — заменяю."
   api DELETE "https://api.github.com/repos/$REPO/releases/assets/$old_asset" >/dev/null
 fi
+renamed="$(api PATCH "https://api.github.com/repos/$REPO/releases/assets/$new_id" -d "$(jq -n --arg n "$ASSET" '{name:$n}')")"
+url="$(jq -r '.browser_download_url // empty' <<<"$renamed")"
+[[ "$(jq -r '.name // empty' <<<"$renamed")" == "$ASSET" ]] || { echo "Не удалось переименовать файл: $(jq -r '.message // .' <<<"$renamed")" >&2; exit 1; }
 
-upload="$(api POST "https://uploads.github.com/repos/$REPO/releases/$release_id/assets?name=$ASSET" \
-  -H "Content-Type: application/vnd.android.package-archive" --data-binary "@$APK")"
-url="$(jq -r '.browser_download_url // empty' <<<"$upload")"
-[[ -n "$url" ]] || { echo "Не удалось загрузить APK: $(jq -r '.message // .' <<<"$upload")" >&2; exit 1; }
+# Описание (с SHA-256 этого файла) — только после замены файла: приложение сверяет файл с этим хешем.
+final="$(api PATCH "https://api.github.com/repos/$REPO/releases/$release_id" -d "$(jq -n --arg notes "$NOTES" '{body:$notes, draft:false}')")"
+[[ "$(jq -r '.draft' <<<"$final")" == false ]] || { echo "Не удалось опубликовать релиз: $(jq -r '.message // .' <<<"$final")" >&2; exit 1; }
+echo "Релиз $TAG опубликован."
 
-echo "Готово: $(jq -r '.html_url' <<<"$release")"
+echo "Готово: $(jq -r '.html_url' <<<"$final")"
 echo "APK:    $url"

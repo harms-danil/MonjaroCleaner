@@ -30,6 +30,10 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
+    /** An unfreeze is running: the buttons are off, so a double tap does not unfreeze (and open) twice. */
+    private val _unfreezing = MutableStateFlow(false)
+    val unfreezing: StateFlow<Boolean> = _unfreezing.asStateFlow()
+
 
     private val installed = MutableStateFlow<List<InstalledApp>>(emptyList())
     val selfPackage: String = c.appContext.packageName
@@ -50,8 +54,10 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     /** [open]: «Разморозить и открыть» — start the app right after enabling it. */
     fun unfreeze(pkg: String, label: String, open: Boolean) {
+        if (_unfreezing.value) return
+        _unfreezing.value = true
         viewModelScope.launch {
-            val ok = c.freezeManager.unfreeze(pkg)
+            val ok = try { c.freezeManager.unfreeze(pkg) } finally { _unfreezing.value = false }
             app.mcleaner.core.log.L.i("Freeze", "unfreeze $pkg: $ok, open $open")
             when {
                 !ok -> _message.value = tr("$label: не удалось разморозить", "$label: could not unfreeze")
@@ -241,9 +247,11 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun unfreezeAll() {
+        if (_unfreezing.value) return
+        _unfreezing.value = true
         viewModelScope.launch {
             val frozen = c.settings.current().frozen
-            val n = c.freezeManager.unfreezeAll(frozen)
+            val n = try { c.freezeManager.unfreezeAll(frozen) } finally { _unfreezing.value = false }
             _message.value = tr("Разморожено: $n из ${frozen.size}", "Unfrozen: $n of ${frozen.size}")
         }
     }

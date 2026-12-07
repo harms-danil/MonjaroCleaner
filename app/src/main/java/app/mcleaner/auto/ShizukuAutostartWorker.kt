@@ -93,13 +93,16 @@ class ShizukuAutostartWorker(context: Context, params: WorkerParameters) : Corou
         private const val MAX_RETRIES = 6 // ~30 s apart, linear: about 10 minutes after boot
         private const val NOTIFICATION_ID = 4
 
-        /** KEEP: boot, app start and screen-on may all fire at once; one attempt chain is enough. */
-        fun enqueue(context: Context, delayMs: Long = 0) {
+        /**
+         * KEEP: app start and screen-on may fire together; one attempt chain is enough. [replace] at the start of a
+         * boot: a chain left from the previous drive would run at once with its retries used up.
+         */
+        fun enqueue(context: Context, delayMs: Long = 0, replace: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<ShizukuAutostartWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
     }
 }

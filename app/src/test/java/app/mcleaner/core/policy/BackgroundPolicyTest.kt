@@ -39,4 +39,11 @@ class BackgroundPolicyTest {
         val canRestrict = { p: String -> p != "ru.yandex.yandexnavi" }
         assertEquals(listOf("com.huawei.hwid" to 12, "com.iceraven" to 2), BackgroundPolicy.suggestions(top, already = setOf("com.rustore"), canRestrict = canRestrict))
     }
+
+    @Test
+    fun `Android 9 prints no op line when background is allowed by default`() {
+        assertEquals(false, BackgroundPolicy.isRestricted("No operations.\nDefault mode: allow\n"))
+        assertEquals(true, BackgroundPolicy.isRestricted("No operations.\nDefault mode: ignore\n"))
+        assertEquals(false, BackgroundPolicy.isRestricted("No operations.\n"))
+    }
 }

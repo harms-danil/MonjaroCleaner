@@ -62,7 +62,9 @@ fun JournalScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sink = (context.applicationContext as MCleanerApp).logSink
-    var size by remember { mutableLongStateOf(sink.totalBytes()) }
+    // Counted off the main thread in reloadTail(): it lists and stats the journal files.
+    var size by remember { mutableLongStateOf(0L) }
+    var confirmClear by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var tail by remember { mutableStateOf("") }
     var sharing by remember { mutableStateOf(false) }
@@ -70,7 +72,7 @@ fun JournalScreen() {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     fun reloadTail() = scope.launch {
         sink.flush()
-        size = sink.totalBytes()
+        size = withContext(Dispatchers.IO) { sink.totalBytes() }
         tail = withContext(Dispatchers.IO) {
             runCatching { sink.files().lastOrNull()?.readLines()?.takeLast(TAIL_LINES)?.reversed()?.joinToString("\n") }.getOrNull().orEmpty()
         }
@@ -86,14 +88,46 @@ fun JournalScreen() {
     ) { uri ->
         if (uri != null) scope.launch {
             busy = true
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri, "wt")!!.use { c.logExporter.writeZip(it) }
-            }.onFailure { L.w("Export", "write to picked file failed", it) }.isSuccess
-            busy = false
+            val ok = try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { c.logExporter.writeZip(it) }
+                }
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                L.w("Export", "write to picked file failed", e)
+                false
+            } finally {
+                busy = false
+            }
             toast(if (ok) tr("Журнал сохранён", "Journal saved") else tr("Не удалось записать файл", "Could not write the file"))
         }
     }
     LaunchedEffect(Unit) { reloadTail() }
+    if (confirmClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(tr("Очистить журнал?", "Clear the journal?")) },
+            text = { Text(tr("Все записи MCleaner будут удалены. Если нужен разбор проблемы, сначала выгрузите журнал.", "All MCleaner entries will be deleted. If a problem needs looking into, export the journal first.")) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { sink.clear() }
+                            L.i("Export", "journal cleared by user")
+                            reloadTail()
+                        }
+                    },
+                    modifier = Modifier.heightIn(min = MinTouch),
+                ) { Text(tr("Очистить", "Clear")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) }
+            },
+        )
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card {
@@ -122,11 +156,7 @@ fun JournalScreen() {
                 ) { Text(if (busy) tr("Сохраняю…", "Saving…") else tr("Сохранить в файл…", "Save to file…")) }
                 OutlinedButton(onClick = { saveToFolder() }, enabled = !busy, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("В папку MCleaner", "To MCleaner folder")) }
                 TextButton(
-                    onClick = {
-                        sink.clear()
-                        L.i("Export", "journal cleared by user")
-                        reloadTail()
-                    },
+                    onClick = { confirmClear = true },
                     enabled = !busy,
                     modifier = Modifier.heightIn(min = MinTouch),
                 ) { Text(tr("Очистить", "Clear")) }

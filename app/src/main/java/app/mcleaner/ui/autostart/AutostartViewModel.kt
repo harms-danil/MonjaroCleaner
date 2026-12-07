@@ -31,6 +31,8 @@ data class AutostartUi(
     val fromRecordUptimeMs: Long? = null,
     /** Earlier boots, newest first (the current one excluded). */
     val history: List<app.mcleaner.core.autostart.BootRecord> = emptyList(),
+    /** Accessibility services, notification listeners, launchers, keyboard: the car needs them, never kept stopped. */
+    val protected: Set<String> = emptySet(),
     /** Just allowed again: offer «Открыть» so it starts with the next boot. */
     val allowed: AutostartApp? = null,
 )
@@ -42,12 +44,22 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
     val shizuku = c.shizuku.state
     val selfPackage: String = c.appContext.packageName
 
-    init {
-        refresh()
-    }
+    // No refresh in init: the screen asks for one when shown (and again when Shizuku comes or goes).
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+    private var refreshAgain = false
+
+    /**
+     * One snapshot at a time (each is a full read of the system log); a request during one runs once more after
+     * it, so the newest state (after «Запускать при включении») always lands last.
+     */
     fun refresh() {
-        viewModelScope.launch {
+        if (refreshJob?.isActive == true) {
+            refreshAgain = true
+            return
+        }
+        refreshAgain = false
+        refreshJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(loading = true)
             val snap = c.autostart.snapshot()
             val labels = c.apps.installedApps().associate { it.packageName to it.label }
@@ -57,6 +69,9 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
             // While the live log still sees the boot, refresh the saved snapshot; once it does not, show the saved one.
             val stored = if (snap.logCoversBoot) c.autostart.recordBoot(snap) else app.mcleaner.core.autostart.AutostartHistory.forBoot(c.autostart.history(), boot)
             val useStored = !snap.logCoversBoot && stored != null && stored.coversBoot
+            val history = c.autostart.history().filter { it.boot != boot }
+            val protected = c.carProtectedPackages()
+            // Read after the last suspension: sort, search and the system toggle changed meanwhile are kept.
             _ui.value = _ui.value.copy(
                 loading = false,
                 apps = snap.apps,
@@ -65,9 +80,10 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
                 fromRecordUptimeMs = if (useStored) stored!!.uptimeMs else null,
                 labels = labels,
                 selfTrigger = self,
-                history = c.autostart.history().filter { it.boot != boot },
+                history = history,
+                protected = protected,
             )
-        }
+        }.also { job -> job.invokeOnCompletion { if (refreshAgain) viewModelScope.launch { refresh() } } }
     }
 
     fun setSort(sort: AutostartSort) {
@@ -82,7 +98,10 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
         _ui.value = _ui.value.copy(showSystem = on)
     }
 
-    fun canToggle(app: AutostartApp) = AutostartPolicy.canToggle(app, selfPackage)
+    fun canToggle(app: AutostartApp) = AutostartPolicy.mayKeepStopped(app, selfPackage, _ui.value.protected)
+
+    /** A user app MCleaner leaves running because the car needs it (accessibility, launcher, keyboard). */
+    fun isProtected(app: AutostartApp) = AutostartPolicy.canToggle(app, selfPackage) && app.packageName in _ui.value.protected
 
     /** Off: keep the app stopped (now, and again after each start of the unit). On: forget it; opening it re-arms. */
     fun setAutostart(app: AutostartApp, on: Boolean) {
@@ -93,7 +112,7 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
                 _ui.value = _ui.value.copy(allowed = app.takeIf { it.stopped })
                 if (!app.stopped) _ui.value = _ui.value.copy(message = tr("${app.label}: запустится при следующем включении", "${app.label}: will start with the next boot"))
             } else {
-                val stopped = c.autostart.keepFromStarting(app.packageName)
+                val stopped = c.autostart.keepFromStarting(app)
                 _ui.value = _ui.value.copy(
                     message = if (stopped) tr("${app.label}: не будет запускаться при включении", "${app.label}: will not start with the unit")
                     else tr("${app.label} сейчас работает — остановлю после следующего включения", "${app.label} is in use now — it will be stopped after the next start"),

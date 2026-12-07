@@ -35,9 +35,20 @@ object BoostPolicy {
     fun blindKillCandidates(apps: List<AppInfo>, ctx: BoostContext): List<String> =
         apps.filter { mayStop(it, ctx, allowGoogle = false) }.map { it.packageName }
 
-    /** [busy]: apps in use right now (players, accessibility, launchers…): their cache stays. */
-    fun cacheTargets(apps: List<AppInfo>, whitelist: Set<String>, busy: Set<String> = emptySet()): List<String> =
-        apps.map { it.packageName }.filter { it !in whitelist && it !in busy && !isCarSystem(it) }
+    /**
+     * [busy]: apps in use right now (players, accessibility, launchers…): their cache stays. When [busyKnown] is
+     * false the busy probe failed, so a navigator in use could be among the targets: nothing is cleared.
+     * MCleaner and Shizuku keep their own cache.
+     */
+    fun cacheTargets(
+        apps: List<AppInfo>,
+        whitelist: Set<String>,
+        busy: Set<String> = emptySet(),
+        busyKnown: Boolean = true,
+        selfPackage: String? = null,
+    ): List<String> =
+        if (!busyKnown) emptyList()
+        else apps.map { it.packageName }.filter { it !in whitelist && it !in busy && !isCarSystem(it) && it != selfPackage && it != SHIZUKU_PACKAGE }
 
     /** «Закрыть» in the app list and the app sheet: running now, and allowed to be stopped by hand. */
     fun canClose(app: AppInfo, selfPackage: String): Boolean = app.isRunning && canStopManually(app, selfPackage)

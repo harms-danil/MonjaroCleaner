@@ -5,7 +5,7 @@ package app.mcleaner.core.parse
  * Steadier for sorting than one `top` frame. Processes `pkg:name` count towards `pkg`; system_server is "android".
  */
 object CpuInfoParser {
-    private val line = Regex("""^\s*([\d.]+)% \d+/([^:\s]+(?::[^:\s]+)?): """)
+    private val line = Regex("""^\s*[+-]?([\d.]+)% \d+/([^:\s]+(?::[^:\s]+)?): """)
 
     fun perPackage(out: String, installed: Set<String>): Map<String, Double> {
         val result = LinkedHashMap<String, Double>()

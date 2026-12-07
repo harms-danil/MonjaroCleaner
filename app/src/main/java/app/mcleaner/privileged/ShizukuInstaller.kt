@@ -83,15 +83,21 @@ class ShizukuInstaller(private val context: Context) {
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            context.assets.open(ASSET).use { input ->
-                session.openWrite("base.apk", 0, -1).use { out ->
-                    input.copyTo(out, 64 * 1024)
-                    session.fsync(out)
+            try {
+                context.assets.open(ASSET).use { input ->
+                    session.openWrite("base.apk", 0, -1).use { out ->
+                        input.copyTo(out, 64 * 1024)
+                        session.fsync(out)
+                    }
                 }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val intent = Intent(context, ShizukuInstallReceiver::class.java).setPackage(context.packageName)
+                session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
+            } catch (e: Exception) {
+                // A session left open keeps its half-written APK in /data until the system cleans it up.
+                runCatching { session.abandon() }
+                throw e
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val intent = Intent(context, ShizukuInstallReceiver::class.java).setPackage(context.packageName)
-            session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
         }
     }
 

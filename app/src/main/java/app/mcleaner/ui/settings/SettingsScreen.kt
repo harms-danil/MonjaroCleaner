@@ -50,6 +50,7 @@ fun SettingsScreen() {
 
     LaunchedEffect(Unit) { vm.refreshShizuku() }
     val unfrozen by vm.unfrozen.collectAsStateWithLifecycle()
+    val unfreezing by vm.unfreezing.collectAsStateWithLifecycle()
     LaunchedEffect(unfrozen) {
         val (pkg, label) = unfrozen ?: return@LaunchedEffect
         val r = snackbar.showSnackbar(tr("$label разморожено", "$label unfrozen"), actionLabel = tr("Открыть", "Open"), duration = androidx.compose.material3.SnackbarDuration.Long)
@@ -156,7 +157,7 @@ fun SettingsScreen() {
                     }
                     OutlinedButton(
                         onClick = vm::unfreezeAll,
-                        enabled = full && !settings?.frozen.isNullOrEmpty(),
+                        enabled = full && !unfreezing && !settings?.frozen.isNullOrEmpty(),
                         modifier = Modifier.heightIn(min = MinTouch),
                     ) { Text(tr("Разморозить всё", "Unfreeze all")) }
                 }
@@ -166,10 +167,10 @@ fun SettingsScreen() {
                             Text(label)
                             if (label != pkg) Text(pkg, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        androidx.compose.material3.TextButton(onClick = { vm.unfreeze(pkg, label, open = false) }, enabled = full, modifier = Modifier.heightIn(min = MinTouch)) {
+                        androidx.compose.material3.TextButton(onClick = { vm.unfreeze(pkg, label, open = false) }, enabled = full && !unfreezing, modifier = Modifier.heightIn(min = MinTouch)) {
                             Text(tr("Разморозить", "Unfreeze"))
                         }
-                        OutlinedButton(onClick = { vm.unfreeze(pkg, label, open = true) }, enabled = full, modifier = Modifier.heightIn(min = MinTouch)) {
+                        OutlinedButton(onClick = { vm.unfreeze(pkg, label, open = true) }, enabled = full && !unfreezing, modifier = Modifier.heightIn(min = MinTouch)) {
                             Text(tr("Разморозить и открыть", "Unfreeze and open"))
                         }
                     }

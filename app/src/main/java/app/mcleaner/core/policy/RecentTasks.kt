@@ -1,7 +1,7 @@
 package app.mcleaner.core.policy
 
 /** One Recents card: task id, the package that owns it (null when unknown) and its stack (-1: none). */
-data class RecentTask(val id: Int, val packageName: String?, val stackId: Int = -1)
+data class RecentTask(val id: Int, val packageName: String?, val stackId: Int = -1, val topPackage: String? = null)
 
 /** [home]: the launcher's (or Recents') own stack — never removed. */
 data class ActivityStack(val id: Int, val tasks: List<RecentTask>, val home: Boolean = false)
@@ -18,6 +18,7 @@ object RecentTasks {
     private val stackHeader = Regex("""^Stack id=(\d+)""")
     private val specialType = Regex("""mActivityType=(home|recents|assistant)""")
     private val stackTask = Regex("""^\s*taskId=(\d+): ([^/\s]+)/""")
+    private val topActivity = Regex("""topActivity=ComponentInfo\{([^/\s\}]+)/""")
 
     /** Not a real stack: `move-task` restores the card into a new stack, then fails on this id. */
     const val NO_SUCH_STACK = Int.MAX_VALUE
@@ -69,7 +70,9 @@ object RecentTasks {
                 continue
             }
             if (id >= 0 && specialType.containsMatchIn(line)) home = true
-            if (id >= 0) stackTask.find(line)?.let { tasks += RecentTask(it.groupValues[1].toInt(), it.groupValues[2], id) }
+            if (id >= 0) stackTask.find(line)?.let {
+                tasks += RecentTask(it.groupValues[1].toInt(), it.groupValues[2], id, topActivity.find(line)?.groupValues?.get(1))
+            }
         }
         flush()
         return result
@@ -78,7 +81,13 @@ object RecentTasks {
     fun orphansToRestore(tasks: List<RecentTask>, stopped: Set<String>): List<Int> =
         tasks.filter { it.stackId < 0 && it.packageName != null && it.packageName in stopped }.map { it.id }
 
-    /** A stack is removed only when every task in it belongs to a stopped app, so nothing else is lost. */
+    /**
+     * A stack is removed only when every task in it belongs to a stopped app, top activity included (a task can
+     * hold another app's screen opened from it), so nothing else is lost.
+     */
     fun stacksToRemove(stacks: List<ActivityStack>, stopped: Set<String>): List<Int> =
-        stacks.filter { s -> !s.home && s.tasks.isNotEmpty() && s.tasks.all { it.packageName != null && it.packageName in stopped } }.map { it.id }
+        stacks.filter { s ->
+            !s.home && s.tasks.isNotEmpty() &&
+                s.tasks.all { it.packageName != null && it.packageName in stopped && (it.topPackage == null || it.topPackage in stopped) }
+        }.map { it.id }
 }

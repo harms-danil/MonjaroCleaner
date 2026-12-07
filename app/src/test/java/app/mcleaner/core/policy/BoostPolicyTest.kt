@@ -209,4 +209,16 @@ class BoostPolicyTest {
             BoostPolicy.cacheTargets(apps, emptySet(), busy = setOf("ru.paused.player", "com.example.a11y")),
         )
     }
+
+    @Test
+    fun cacheTargets_nothingWhenBusyUnknown() {
+        val apps = listOf(app("ru.yandex.yandexnavi"), app("com.example.game"))
+        assertEquals(emptyList<String>(), BoostPolicy.cacheTargets(apps, emptySet(), busy = emptySet(), busyKnown = false))
+    }
+
+    @Test
+    fun cacheTargets_neverSelfOrShizuku() {
+        val apps = listOf(app("app.mcleaner"), app(BoostPolicy.SHIZUKU_PACKAGE), app("com.example.game"))
+        assertEquals(listOf("com.example.game"), BoostPolicy.cacheTargets(apps, emptySet(), selfPackage = "app.mcleaner"))
+    }
 }

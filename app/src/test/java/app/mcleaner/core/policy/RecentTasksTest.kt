@@ -47,7 +47,7 @@ class RecentTasksTest {
     fun `stack list gives the tasks of each stack`() {
         assertEquals(
             listOf(
-                ActivityStack(0, listOf(RecentTask(2, "com.android.launcher3", 0)), home = true),
+                ActivityStack(0, listOf(RecentTask(2, "com.android.launcher3", 0, topPackage = "com.android.launcher3")), home = true),
                 ActivityStack(5, listOf(RecentTask(60, "com.game", 5))),
                 ActivityStack(6, listOf(RecentTask(61, "com.game", 6), RecentTask(62, "com.other", 6))),
             ),
@@ -78,5 +78,16 @@ class RecentTasksTest {
     fun `binder path picks only the stopped packages`() {
         val tasks = listOf(RecentTask(5, "a.b"), RecentTask(6, "c.d"), RecentTask(7, "a.b"), RecentTask(8, null))
         assertEquals(listOf(5, 7), RecentTasks.idsToRemove(tasks, setOf("a.b")))
+    }
+
+    @Test
+    fun `a stack whose top activity belongs to another app is kept`() {
+        val mixed = """
+            Stack id=7 bounds=[0,0][1920,720] displayId=0 userId=0
+             configuration={1.0 winConfig={ mWindowingMode=fullscreen mActivityType=standard} s.6}
+              taskId=70: com.game/com.game.Main bounds=[0,0][1920,720] userId=0 visible=false topActivity=ComponentInfo{com.browser/com.browser.Web}
+        """.trimIndent()
+        assertEquals(emptyList<Int>(), RecentTasks.stacksToRemove(RecentTasks.parseStacks(mixed), setOf("com.game")))
+        assertEquals(listOf(7), RecentTasks.stacksToRemove(RecentTasks.parseStacks(mixed), setOf("com.game", "com.browser")))
     }
 }

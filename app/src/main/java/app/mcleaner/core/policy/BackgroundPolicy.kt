@@ -17,10 +17,15 @@ object BackgroundPolicy {
         return !app.isSystem || pkg in BoostPolicy.GOOGLE_PACKAGES
     }
 
-    /** `cmd appops get <pkg> RUN_ANY_IN_BACKGROUND`; null when the output is not understood. */
+    /**
+     * `cmd appops get <pkg> RUN_ANY_IN_BACKGROUND`; null when the output is not understood. Android 9 prints
+     * «No operations.» and «Default mode: allow» for an op that is back at its default.
+     */
     fun isRestricted(out: String): Boolean? {
-        val m = Regex("""$OP: (\w+)""").find(out) ?: return null
-        return m.groupValues[1] == "ignore" || m.groupValues[1] == "deny"
+        val mode = Regex("""$OP: (\w+)""").find(out)?.groupValues?.get(1)
+            ?: Regex("""Default mode: (\w+)""").find(out)?.groupValues?.get(1)
+            ?: return if ("No operations." in out) false else null
+        return mode == "ignore" || mode == "deny"
     }
 
     /** From the boost history: apps stopped most often keep waking up — candidates for «Без фона». */

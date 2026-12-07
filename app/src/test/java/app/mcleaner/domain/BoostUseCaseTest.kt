@@ -110,7 +110,7 @@ class BoostUseCaseTest {
     }
 
     @Test
-    fun busyProbeFailed_noForceStop_cacheStillCleared() = runTest {
+    fun busyProbeFailed_noForceStop_noCacheCleared() = runTest {
         val fake = FakePrivileged()
         val uc = BoostUseCase(
             privileged = fake,
@@ -126,7 +126,9 @@ class BoostUseCaseTest {
         val report = uc.run()
 
         assertTrue(fake.calls.none { it.startsWith("am force-stop") })
-        assertEquals(2, fake.deleteCacheCalls.size)
+        // Unknown busy apps: a navigator in use could lose its map cache, so no cache is touched either.
+        assertTrue(fake.deleteCacheCalls.isEmpty())
+        assertTrue(fake.calls.none { "find " in it })
         assertEquals(0, report.stopped)
         assertTrue(report.protectionUnavailable)
     }
