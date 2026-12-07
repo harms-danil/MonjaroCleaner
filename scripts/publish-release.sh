@@ -146,13 +146,14 @@ if [[ -n "$old_asset" ]]; then
   api DELETE "https://api.github.com/repos/$REPO/releases/assets/$old_asset" >/dev/null
 fi
 renamed="$(api PATCH "https://api.github.com/repos/$REPO/releases/assets/$new_id" -d "$(jq -n --arg n "$ASSET" '{name:$n}')")"
-url="$(jq -r '.browser_download_url // empty' <<<"$renamed")"
 [[ "$(jq -r '.name // empty' <<<"$renamed")" == "$ASSET" ]] || { echo "Не удалось переименовать файл: $(jq -r '.message // .' <<<"$renamed")" >&2; exit 1; }
 
 # Описание (с SHA-256 этого файла) — только после замены файла: приложение сверяет файл с этим хешем.
 final="$(api PATCH "https://api.github.com/repos/$REPO/releases/$release_id" -d "$(jq -n --arg notes "$NOTES" '{body:$notes, draft:false}')")"
 [[ "$(jq -r '.draft' <<<"$final")" == false ]] || { echo "Не удалось опубликовать релиз: $(jq -r '.message // .' <<<"$final")" >&2; exit 1; }
 echo "Релиз $TAG опубликован."
+# Ссылка из ответа на публикацию: пока релиз был черновиком, GitHub давал адрес вида …/download/untagged-…/
+url="$(jq -r --arg n "$ASSET" '.assets[]? | select(.name==$n) | .browser_download_url' <<<"$final")"
 
 echo "Готово: $(jq -r '.html_url' <<<"$final")"
 echo "APK:    $url"
