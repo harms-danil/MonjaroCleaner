@@ -33,6 +33,8 @@ data class AppsUi(
     val apps: List<AppInfo> = emptyList(),
     val sort: AppSort = AppSort.MEMORY,
     val onlyRunning: Boolean = false,
+    /** «Без системных»: only apps the user installed. */
+    val hideSystem: Boolean = false,
     /** Search by app name or package; blank = everything. */
     val query: String = "",
     val message: String? = null,
@@ -46,6 +48,7 @@ data class AppsUi(
     val visible: List<AppInfo>
         get() = apps
             .filter { !onlyRunning || it.isRunning }
+            .filter { !hideSystem || !it.isSystem }
             .filter { a -> query.isBlank() || query.trim().let { q -> a.label.contains(q, ignoreCase = true) || a.packageName.contains(q, ignoreCase = true) } }
             .sortedWith(
                 when (sort) {
@@ -124,6 +127,10 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setOnlyRunning(on: Boolean) {
         _ui.value = _ui.value.copy(onlyRunning = on)
+    }
+
+    fun setHideSystem(on: Boolean) {
+        _ui.value = _ui.value.copy(hideSystem = on)
     }
 
     fun consumeMessage() {

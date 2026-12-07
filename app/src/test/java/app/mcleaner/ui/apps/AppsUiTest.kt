@@ -46,4 +46,17 @@ class AppsUiTest {
         assertEquals(listOf("DiPlay"), AppsUi(apps = namedApps, sort = AppSort.NAME, query = "shihab").visible.map { it.label })
         assertEquals(5, AppsUi(apps = namedApps, query = "   ").visible.size)
     }
+
+    @Test
+    fun `hide system leaves only third-party apps, works with search and running filter`() {
+        val mixed = listOf(
+            AppInfo("com.android.settings", "Settings", isSystem = true, isRunning = true, pssKb = 100, cacheBytes = null, isFrozen = false),
+            AppInfo("com.shihab.diplay", "DiPlay", isSystem = false, isRunning = true, pssKb = 50, cacheBytes = null, isFrozen = false),
+            AppInfo("ru.yandex.music", "Яндекс Музыка", isSystem = false, isRunning = false, pssKb = null, cacheBytes = null, isFrozen = false),
+        )
+        assertEquals(3, AppsUi(apps = mixed).visible.size)
+        assertEquals(listOf("DiPlay", "Яндекс Музыка"), AppsUi(apps = mixed, sort = AppSort.NAME, hideSystem = true).visible.map { it.label })
+        assertEquals(listOf("DiPlay"), AppsUi(apps = mixed, hideSystem = true, onlyRunning = true).visible.map { it.label })
+        assertEquals(emptyList<String>(), AppsUi(apps = mixed, hideSystem = true, query = "settings").visible.map { it.label })
+    }
 }

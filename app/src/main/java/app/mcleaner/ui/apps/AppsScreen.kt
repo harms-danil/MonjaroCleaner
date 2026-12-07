@@ -102,6 +102,7 @@ fun AppsScreen() {
                 FilterChip(ui.sort == AppSort.CPU, { vm.setSort(AppSort.CPU) }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp), enabled = full)
                 FilterChip(ui.sort == AppSort.CACHE, { vm.setSort(AppSort.CACHE) }, { Text(tr("По кэшу", "By cache")) }, Modifier.heightIn(min = 48.dp))
                 FilterChip(ui.onlyRunning, { vm.setOnlyRunning(!ui.onlyRunning) }, { Text(tr("Только работающие", "Running only")) }, Modifier.heightIn(min = 48.dp), enabled = full)
+                FilterChip(ui.hideSystem, { vm.setHideSystem(!ui.hideSystem) }, { Text(tr("Без системных", "No system apps")) }, Modifier.heightIn(min = 48.dp))
                 SearchField(ui.query, vm::setQuery, Modifier.weight(1f))
                 IconButton(onClick = vm::reload, enabled = !ui.loading, modifier = Modifier.size(MinTouch)) {
                     if (ui.loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
@@ -132,7 +133,7 @@ fun AppsScreen() {
             } else {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 // Keyed rows keep the first visible app in place; after a re-sort the leaders must be in view.
-                LaunchedEffect(ui.sort, ui.onlyRunning, ui.query) { listState.scrollToItem(0) }
+                LaunchedEffect(ui.sort, ui.onlyRunning, ui.hideSystem, ui.query) { listState.scrollToItem(0) }
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(ui.visible, key = { it.packageName }) { app ->
                         AppRow(
