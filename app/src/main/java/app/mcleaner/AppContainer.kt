@@ -49,7 +49,7 @@ class AppContainer(context: Context) {
     val adbAutostart = app.mcleaner.privileged.AdbAutostart(appContext)
 
     val maintenance = app.mcleaner.domain.Maintenance(appContext, shizuku)
-    val autostart = app.mcleaner.data.AutostartRepository(appContext, shizuku, apps)
+    val autostart = app.mcleaner.data.AutostartRepository(appContext, shizuku, apps, startup)
     val backgroundLimiter = app.mcleaner.domain.BackgroundLimiter(shizuku)
 
     /** Whitelist and the launcher fully (navigator, music, home screen), other user apps by profile. */
@@ -169,6 +169,8 @@ class AppContainer(context: Context) {
         if (s.shizukuAutostart) app.mcleaner.auto.ShizukuAutostartWorker.enqueue(appContext, delayMs = if (afterRealBoot) 20_000 else 5_000)
         // Apps the user does not want at start: stop them again once they have had time to come up.
         if (s.noAutostart.isNotEmpty()) app.mcleaner.auto.AutostartEnforceWorker.enqueue(appContext)
+        // Remember how apps started in this boot before the head unit's log overwrites it.
+        app.mcleaner.auto.AutostartSnapshotWorker.enqueue(appContext)
     }
 
     /** Start/stop the background service and the periodic boost to match the settings. */

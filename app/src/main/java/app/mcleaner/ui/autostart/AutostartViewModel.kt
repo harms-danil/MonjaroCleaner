@@ -20,11 +20,17 @@ data class AutostartUi(
     val reasons: Map<String, StartReason> = emptyMap(),
     val logCoversBoot: Boolean = false,
     val showSystem: Boolean = false,
+    val sort: AutostartSort = AutostartSort.NAME,
+    val query: String = "",
     /** Package → label, for «открыто: MConfig+». */
     val labels: Map<String, String> = emptyMap(),
     /** How MCleaner itself started in this boot (null: opened by hand). */
     val selfTrigger: String? = null,
     val message: String? = null,
+    /** The reasons come from MCleaner's own snapshot of this boot (taken at [recordUptimeMs]), not the live log. */
+    val fromRecordUptimeMs: Long? = null,
+    /** Earlier boots, newest first (the current one excluded). */
+    val history: List<app.mcleaner.core.autostart.BootRecord> = emptyList(),
     /** Just allowed again: offer «Открыть» so it starts with the next boot. */
     val allowed: AutostartApp? = null,
 )
@@ -46,16 +52,30 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
             val snap = c.autostart.snapshot()
             val labels = c.apps.installedApps().associate { it.packageName to it.label }
             val st = c.startup
-            val self = st.lastTrigger.takeIf { st.lastStartedBoot != null && st.lastStartedBoot == st.bootCount() }
+            val boot = st.bootCount()
+            val self = st.lastTrigger.takeIf { st.lastStartedBoot != null && st.lastStartedBoot == boot }
+            // While the live log still sees the boot, refresh the saved snapshot; once it does not, show the saved one.
+            val stored = if (snap.logCoversBoot) c.autostart.recordBoot(snap) else app.mcleaner.core.autostart.AutostartHistory.forBoot(c.autostart.history(), boot)
+            val useStored = !snap.logCoversBoot && stored != null && stored.coversBoot
             _ui.value = _ui.value.copy(
                 loading = false,
                 apps = snap.apps,
-                reasons = snap.reasons,
-                logCoversBoot = snap.logCoversBoot,
+                reasons = if (useStored) stored!!.reasons else snap.reasons,
+                logCoversBoot = snap.logCoversBoot || useStored,
+                fromRecordUptimeMs = if (useStored) stored!!.uptimeMs else null,
                 labels = labels,
                 selfTrigger = self,
+                history = c.autostart.history().filter { it.boot != boot },
             )
         }
+    }
+
+    fun setSort(sort: AutostartSort) {
+        _ui.value = _ui.value.copy(sort = sort)
+    }
+
+    fun setQuery(q: String) {
+        _ui.value = _ui.value.copy(query = q)
     }
 
     fun setShowSystem(on: Boolean) {

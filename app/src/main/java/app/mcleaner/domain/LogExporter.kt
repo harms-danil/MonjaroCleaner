@@ -39,6 +39,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
                 zip.closeEntry()
             }
             put("info.txt", info().toByteArray())
+            put("autostart-history.txt", autostartHistory().toByteArray())
             extras.forEach { (name, text) -> put(name, text.toByteArray()) }
             sink.flush()
             sink.files().forEach { f -> put("journal/${f.name}", f.readBytes()) }
@@ -54,6 +55,17 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             f.outputStream().use { writeZip(it) }
             f.path
         }.onFailure { L.w("Export", "save to folder failed", it) }.getOrNull()
+    }
+
+    /** MCleaner's own record of how apps started in the last boots (the system log does not keep it). */
+    private suspend fun autostartHistory(): String = buildString {
+        val list = c.autostart.history()
+        if (list.isEmpty()) appendLine("No boots recorded yet (needs Shizuku, about 2 min after MCleaner starts with the unit).")
+        list.forEach { r ->
+            appendLine("Boot ${r.boot ?: "?"} · ${Date(r.wallMs)} · snapshot at ${r.uptimeMs / 1000} s uptime · MCleaner via ${r.selfTrigger ?: "user"} · log covered boot: ${r.coversBoot}")
+            r.reasons.toSortedMap().forEach { (pkg, reason) -> appendLine("  $pkg: ${app.mcleaner.core.autostart.AutostartHistory.key(reason)}") }
+            appendLine()
+        }
     }
 
     private suspend fun info(): String {

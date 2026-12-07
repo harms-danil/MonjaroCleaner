@@ -13,10 +13,58 @@ import app.mcleaner.privileged.Privileged
 import app.mcleaner.privileged.shellQuote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /** Which apps start with the head unit, how each one started in this boot, and keeping chosen ones from starting. */
-class AutostartRepository(private val context: Context, private val privileged: Privileged, private val apps: AppsRepository) {
+class AutostartRepository(
+    private val context: Context,
+    private val privileged: Privileged,
+    private val apps: AppsRepository,
+    private val startup: StartupStore,
+) {
     private val pm = context.packageManager
+    private val historyFile = java.io.File(context.filesDir, "autostart-history.json")
+    private val historyLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun history(): List<app.mcleaner.core.autostart.BootRecord> = withContext(Dispatchers.IO) {
+        runCatching { app.mcleaner.core.autostart.AutostartHistory.decode(historyFile.readText()) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Saves how apps started in this boot to MCleaner's own file (the system log is overwritten within minutes on
+     * the head unit) and writes a summary to the journal. A later snapshot that no longer sees the boot in the
+     * system log keeps the earlier one. Returns the stored record of this boot.
+     */
+    suspend fun recordBoot(snap: Snapshot? = null): app.mcleaner.core.autostart.BootRecord? = withContext(Dispatchers.IO) {
+        if (!privileged.isAvailable) return@withContext null
+        val s = snap ?: snapshot()
+        val boot = startup.bootCount()
+        val self = startup.lastTrigger.takeIf { startup.lastStartedBoot != null && startup.lastStartedBoot == boot }
+        val record = app.mcleaner.core.autostart.BootRecord(
+            boot = boot,
+            uptimeMs = android.os.SystemClock.elapsedRealtime(),
+            wallMs = System.currentTimeMillis(),
+            selfTrigger = self,
+            coversBoot = s.logCoversBoot,
+            reasons = s.reasons,
+        )
+        historyLock.withLock {
+            val before = history()
+            val after = app.mcleaner.core.autostart.AutostartHistory.put(before, record)
+            if (after != before) {
+                historyFile.writeText(app.mcleaner.core.autostart.AutostartHistory.encode(after))
+                val thirdParty = s.apps.filter { !it.isSystem }.joinToString("\n") { a ->
+                    "${a.packageName}: ${app.mcleaner.core.autostart.AutostartHistory.key(s.reasons[a.packageName] ?: app.mcleaner.core.autostart.StartReason.Unknown)}, ${a.state}"
+                }
+                L.i(
+                    "Autostart",
+                    "boot $boot (MCleaner via ${self ?: "user"}), log covers boot ${s.logCoversBoot}: " +
+                        "${app.mcleaner.core.autostart.AutostartHistory.counts(record)}\n$thirdParty",
+                )
+            }
+            app.mcleaner.core.autostart.AutostartHistory.forBoot(after, boot)
+        }
+    }
 
     data class Snapshot(val apps: List<AutostartApp>, val reasons: Map<String, StartReason>, val logCoversBoot: Boolean)
 

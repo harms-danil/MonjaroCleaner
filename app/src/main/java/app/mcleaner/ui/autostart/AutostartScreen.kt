@@ -72,7 +72,9 @@ fun AutostartScreen() {
     }
     LaunchedEffect(full) { vm.refresh() }
 
-    val shown = ui.apps.filter { ui.showSystem || !it.isSystem }
+    val shown = AutostartList.visible(ui.apps, ui.reasons, ui.sort, ui.query, ui.showSystem)
+    // As in «Приложения»: a search is for right now.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.setQuery("") } }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card {
@@ -103,6 +105,15 @@ fun AutostartScreen() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                ui.fromRecordUptimeMs?.let { up ->
+                    Text(
+                        tr(
+                            "Системный журнал уже перезаписан — показано по снимку MCleaner, сделанному через ${up / 60_000} мин после включения.",
+                            "The system log has been overwritten — shown from MCleaner's snapshot taken ${up / 60_000} min after the start.",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (!full) Text(tr("Как запустились приложения и выключение автозапуска — в полном режиме (Shizuku).", "How apps started and turning autostart off need full mode (Shizuku)."), color = Palette.Warn)
                 else if (!ui.loading && !ui.logCoversBoot) {
                     Text(
@@ -114,6 +125,12 @@ fun AutostartScreen() {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(ui.sort == AutostartSort.NAME, { vm.setSort(AutostartSort.NAME) }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(ui.sort == AutostartSort.STATE, { vm.setSort(AutostartSort.STATE) }, { Text(tr("По состоянию", "By state")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(ui.sort == AutostartSort.REASON, { vm.setSort(AutostartSort.REASON) }, { Text(tr("Как запустилось", "How it started")) }, Modifier.heightIn(min = 48.dp))
+                    app.mcleaner.ui.common.SearchField(ui.query, vm::setQuery, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(!ui.showSystem, { vm.setShowSystem(false) }, { Text(tr("Сторонние", "Third-party")) }, Modifier.heightIn(min = 48.dp))
                     FilterChip(ui.showSystem, { vm.setShowSystem(true) }, { Text(tr("Все, вместе с системными", "All, with system")) }, Modifier.heightIn(min = 48.dp))
                     TextButton(onClick = vm::refresh, enabled = !ui.loading, modifier = Modifier.heightIn(min = MinTouch)) { Text(if (ui.loading) tr("Обновляю…", "Refreshing…") else tr("Обновить", "Refresh")) }
@@ -121,11 +138,26 @@ fun AutostartScreen() {
             }
             Card {
                 if (ui.loading && shown.isEmpty()) Text(tr("Загрузка…", "Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!ui.loading && shown.isEmpty()) Text(tr("Приложений с автозапуском нет", "No apps with autostart"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!ui.loading && shown.isEmpty()) {
+                    Text(
+                        if (ui.query.isNotBlank()) tr("Ничего не найдено по «${ui.query.trim()}»", "Nothing found for «${ui.query.trim()}»")
+                        else tr("Приложений с автозапуском нет", "No apps with autostart"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 shown.forEachIndexed { i, app ->
                     if (i > 0) HorizontalDivider()
                     AppRow(app, ui, off, full, vm)
                 }
+            }
+            if (ui.history.isNotEmpty()) Card {
+                Text(tr("Прошлые включения", "Earlier boots"), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    tr("MCleaner сохраняет, кто как запустился, в свой файл — системный журнал магнитолы перезаписывается за минуты.", "MCleaner saves how apps started to its own file — the head unit's system log is overwritten within minutes."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val names = ui.apps.associate { it.packageName to it }
+                ui.history.forEach { rec -> HistoryRow(rec, ui.labels, names.keys.filter { names[it]?.isSystem == false || ui.showSystem }.toSet()) }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -166,6 +198,28 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
                 Switch(checked = wanted, onCheckedChange = { vm.setAutostart(app, it) }, enabled = full)
                 Text(tr("Запускать\nпри включении", "Start with\nthe unit"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(rec: app.mcleaner.core.autostart.BootRecord, labels: Map<String, String>, shownPackages: Set<String>) {
+    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(rec.wallMs))
+    val selfText = when (rec.selfTrigger) {
+        null -> tr("MCleaner открыт вручную", "MCleaner opened by hand")
+        "WIDGET" -> tr("MCleaner — от виджета", "MCleaner via widget")
+        else -> tr("MCleaner — сам (${rec.selfTrigger})", "MCleaner on its own (${rec.selfTrigger})")
+    }
+    val byReason = rec.reasons.filterKeys { it in shownPackages }.entries.groupBy({ it.value }, { labels[it.key] ?: it.key })
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr("Включение ${rec.boot ?: "?"} · $date · $selfText", "Boot ${rec.boot ?: "?"} · $date · $selfText"))
+        if (!rec.coversBoot) Text(tr("журнал к снимку уже не помнил момент включения", "the log no longer reached the start at snapshot time"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        byReason.entries.sortedBy { app.mcleaner.core.autostart.AutostartHistory.key(it.key) }.forEach { (reason, apps) ->
+            Text(
+                reasonText(reason, labels).substringAfter(": ").replaceFirstChar(Char::uppercase) + ": " + apps.sorted().joinToString(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
         }
     }
 }
