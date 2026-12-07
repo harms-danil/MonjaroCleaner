@@ -49,8 +49,6 @@ import app.mcleaner.ui.common.Formatters
 import app.mcleaner.ui.common.MinTouch
 import app.mcleaner.ui.common.containerViewModel
 import app.mcleaner.ui.theme.Palette
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun MaintenanceScreen() {
@@ -86,7 +84,7 @@ fun MaintenanceScreen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         settings?.lastMaintenanceMs?.let {
-                            Text(tr("Последний раз: ", "Last run: ") + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Последний раз: ", "Last run: ") + Formatters.dateTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (running) {
@@ -316,7 +314,7 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
             else -> tr("с включения не выполнялось", "not run since start")
         },
     )
-    s?.systemMaintenance?.let { Line(tr("Обслуживание самим Android", "Android's own maintenance"), it) }
+    s?.systemMaintenance?.let { Line(tr("Обслуживание самим Android", "Android's own maintenance"), Formatters.systemDate(it)) }
     trim?.let { t ->
         if (t.running) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -361,7 +359,7 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
             }
             Column {
                 Text(tr("Когда", "When"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(last.timeMs)), style = MaterialTheme.typography.titleMedium)
+                Text(Formatters.dateTime(last.timeMs), style = MaterialTheme.typography.titleMedium)
             }
         }
         if ((last.readMBps ?: 0.0) > app.mcleaner.domain.Maintenance.CACHED_READ_MBPS) {
@@ -370,7 +368,7 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
         if (ui.speed.size > 1) {
             Text(tr("Предыдущие замеры (запись / чтение):", "Earlier tests (write / read):"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             ui.speed.drop(1).take(5).forEach { p ->
-                Line(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.timeMs)), "${mbps(p.writeMBps)} / ${p.readMBps?.let(::mbps) ?: "—"}" + tr(" МБ/с", " MB/s"))
+                Line(Formatters.dateTime(p.timeMs), "${mbps(p.writeMBps)} / ${p.readMBps?.let(::mbps) ?: "—"}" + tr(" МБ/с", " MB/s"))
             }
         }
     } else {

@@ -29,4 +29,17 @@ class FormattersTest {
     fun negative_clampedToZero() {
         assertEquals("0 МБ", Formatters.bytes(-5))
     }
+
+    @Test
+    fun dateTime_isDayMonthYear() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        // 7 Dec 2026, 14:46 UTC
+        assertEquals("07/12/26 14:46", Formatters.dateTime(1796654760000L, utc))
+    }
+
+    @Test
+    fun systemDate_rewritesIsoStamp_keepsOtherText() {
+        assertEquals("25/11/26 15:54", Formatters.systemDate("2026-11-25 15:54:19"))
+        assertEquals("никогда", Formatters.systemDate("никогда"))
+    }
 }

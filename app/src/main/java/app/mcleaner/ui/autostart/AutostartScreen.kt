@@ -211,7 +211,7 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
 
 @Composable
 private fun HistoryRow(rec: app.mcleaner.core.autostart.BootRecord, labels: Map<String, String>, shownPackages: Set<String>) {
-    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(rec.wallMs))
+    val date = app.mcleaner.ui.common.Formatters.dateTime(rec.wallMs)
     val selfText = when (rec.selfTrigger) {
         null -> tr("MCleaner открыт вручную", "MCleaner opened by hand")
         "WIDGET" -> tr("MCleaner — от виджета", "MCleaner via widget")

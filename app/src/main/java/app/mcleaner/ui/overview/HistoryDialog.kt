@@ -25,16 +25,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mcleaner.core.history.BoostHistory
 import app.mcleaner.core.history.BoostSource
-import app.mcleaner.core.i18n.Lang
-import app.mcleaner.core.i18n.Language
 import app.mcleaner.core.i18n.count
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.data.HistoryStore
 import app.mcleaner.ui.common.Formatters
 import app.mcleaner.ui.common.MinTouch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private const val WEEK_MS = 7 * 24 * 3600_000L
 
@@ -49,9 +44,6 @@ fun HistoryDialog(store: HistoryStore, onDismiss: () -> Unit) {
     }
     val week = BoostHistory.summary(records, System.currentTimeMillis() - WEEK_MS)
     val top = BoostHistory.topStopped(records, limit = 5)
-    val fmt = remember(Lang.current) {
-        SimpleDateFormat("d MMM, HH:mm", if (Lang.current == Language.EN) Locale.US else Locale.forLanguageTag("ru-RU"))
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -82,7 +74,7 @@ fun HistoryDialog(store: HistoryStore, onDismiss: () -> Unit) {
                     // No key: timeMs is not unique (two boosts in one ms, or a reset clock), and duplicate keys crash.
                     items(records.take(50)) { r ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
-                            Text(fmt.format(Date(r.timeMs)), Modifier.width(140.dp), fontSize = 15.sp)
+                            Text(Formatters.dateTime(r.timeMs), Modifier.width(140.dp), fontSize = 15.sp)
                             Text(sourceTitle(r.source), Modifier.width(150.dp), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 tr("+${Formatters.kb(r.freedRamKb)}, остановлено ${r.stopped.size}", "+${Formatters.kb(r.freedRamKb)}, stopped ${r.stopped.size}"),
