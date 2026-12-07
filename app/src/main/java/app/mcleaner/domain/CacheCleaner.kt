@@ -35,10 +35,11 @@ class CacheCleaner(private val privileged: Privileged) {
     suspend fun clearExternal(pkgs: List<String>, root: String): ExternalCacheResult {
         if (pkgs.isEmpty() || !privileged.isAvailable) return ExternalCacheResult(0, 0)
         val dirs = pkgs.map { "$root/Android/data/$it/cache" }
-        val du = privileged.exec("du -sk ${dirs.joinToString(" ") { shellQuote(it) }} 2>/dev/null").out
+        // Missing folders make du and the cleanup «fail»; that is expected, so the exit code is not a warning.
+        val du = privileged.exec("du -sk ${dirs.joinToString(" ") { shellQuote(it) }} 2>/dev/null; true").out
         val sizesKb = du.lines().mapNotNull { it.trim().split(Regex("\\s+"), limit = 2).firstOrNull()?.toLongOrNull() }
             .map { (it - EMPTY_DIR_KB).coerceAtLeast(0) }
-        privileged.exec(dirs.joinToString("; ") { d -> "[ -d ${shellQuote(d)} ] && find ${shellQuote(d)} -mindepth 1 -delete" })
+        privileged.exec(dirs.joinToString("; ") { d -> "[ -d ${shellQuote(d)} ] && find ${shellQuote(d)} -mindepth 1 -delete" } + "; true")
         return ExternalCacheResult(apps = sizesKb.count { it > 0 }, bytes = sizesKb.sum() * 1024)
     }
 

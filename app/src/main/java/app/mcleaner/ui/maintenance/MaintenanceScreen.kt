@@ -310,7 +310,11 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
     val before = s?.trimsSinceBoot.orEmpty().filter { it !is app.mcleaner.core.maintenance.TrimEvent.Started }
     Line(
         tr("До запуска", "Before"),
-        before.lastOrNull()?.let { tr("с включения: ", "since start: ") + trimText(it) } ?: tr("с включения не выполнялось", "not run since start"),
+        when {
+            app.mcleaner.core.maintenance.VoldTrimLog.noneSupported(before) -> tr("накопитель не поддерживает TRIM", "storage does not support TRIM")
+            before.isNotEmpty() -> tr("с включения: ", "since start: ") + trimText(before.last())
+            else -> tr("с включения не выполнялось", "not run since start")
+        },
     )
     s?.systemMaintenance?.let { Line(tr("Обслуживание самим Android", "Android's own maintenance"), it) }
     trim?.let { t ->
@@ -323,7 +327,17 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
         if (t.events.isEmpty() && !t.running) {
             Text(tr("Система ничего не сообщила о результате.", "The system reported no result."), color = Palette.Warn)
         }
-        t.events.forEach { e -> Text("• " + trimText(e), color = if (e is app.mcleaner.core.maintenance.TrimEvent.Failed) Palette.Warn else MaterialTheme.colorScheme.onSurface) }
+        if (!t.running && app.mcleaner.core.maintenance.VoldTrimLog.noneSupported(t.events)) {
+            // The car: every partition refuses TRIM. One plain line instead of six alarming ones.
+            Text(
+                tr(
+                    "Накопитель этой магнитолы не поддерживает TRIM ни на одном разделе — обслуживать нечего, это не ошибка.",
+                    "This head unit's storage does not support TRIM on any partition — nothing to maintain, not an error.",
+                ),
+            )
+        } else {
+            t.events.forEach { e -> Text("• " + trimText(e), color = if (e is app.mcleaner.core.maintenance.TrimEvent.Failed && !app.mcleaner.core.maintenance.VoldTrimLog.unsupported(e)) Palette.Warn else MaterialTheme.colorScheme.onSurface) }
+        }
         if (t.timedOut) Text(tr("Ждали 3 минуты: система ещё не закончила, итог появится в журнале.", "Waited 3 minutes: the system has not finished; the result will be in the journal."), color = Palette.Warn)
     }
     OutlinedButton(onClick = vm::trim, enabled = full && !running && trim?.running != true, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Обслужить накопитель", "Trim storage")) }

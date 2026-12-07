@@ -28,7 +28,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
         L.i("Export", "journal export started")
         sink.flush()
         val extras = if (c.shizuku.isAvailable) {
-            SNAPSHOTS.map { (name, cmd) -> name to c.shizuku.exec(cmd).let { "$ $cmd\n(exit ${it.code})\n${it.out}" } }
+            (snapshots() + SNAPSHOTS).map { (name, cmd) -> name to c.shizuku.exec(cmd).let { "$ $cmd\n(exit ${it.code})\n${it.out}" } }
         } else {
             listOf("system-logs.txt" to "Shizuku is not running: system log and snapshots are unavailable.")
         }
@@ -67,6 +67,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("Uptime: ${SystemClock.elapsedRealtime() / 60_000} min")
             appendLine("Shizuku: ${c.shizuku.state.value}")
+            appendLine("Boot count: ${c.startup.bootCount()}, last self-start in boot ${c.startup.lastStartedBoot} via ${c.startup.lastTrigger}")
             appendLine("Language: ${ui.language}, theme: ${ui.theme.value}")
             appendLine("Usage access: ${c.apps.hasUsageAccess()}, storage: ${c.apps.hasAllFilesAccess()}, install apps: ${c.apps.canInstallApps()}, battery unrestricted: ${c.apps.ignoresBatteryOptimizations()}")
             appendLine()
@@ -79,10 +80,32 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
         }
     }
 
+    /**
+     * The raw system log on the head unit is flooded by ECARX (AppWatcherService logs twice a second), so a plain
+     * tail covers ~2 s. Instead: the events that matter over the last [EVENTS_MINUTES] minutes, and a tail without
+     * the known noise.
+     */
+    private fun snapshots(): List<Pair<String, String>> {
+        val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date(System.currentTimeMillis() - EVENTS_MINUTES * 60_000L))
+        return listOf(
+            "system-events.txt" to "logcat -d -v threadtime -b main,system,crash,events -T '$since' 2>&1 | grep -iE '$EVENTS' | tail -c 190000",
+            "system-tail.txt" to "logcat -d -v threadtime -t 6000 2>&1 | grep -vE '$NOISE' | tail -c 150000",
+        )
+    }
+
     private companion object {
+        const val EVENTS_MINUTES = 30
+
+        /** Crashes, ANRs, process starts and deaths, memory pressure, our own components, storage, boot, BT, installs. */
+        const val EVENTS = "AndroidRuntime|FATAL|ANR in|am_anr|am_crash|am_kill|am_proc_died|am_low_memory|lowmemorykiller|lmkd|" +
+            "ActivityManager: (Start proc|Killing|Force stopping|Process .* has died|Low on memory)|" +
+            "mcleaner|shizuku|vold|BOOT_COMPLETED|ACL_CONNECTED|PackageManager|dex2oat|watchdog"
+
+        /** ECARX components that log several times a second. */
+        const val NOISE = "AppWatcherService|DisplayUtil|EcarxStatusBarView|SystemUIPlugin|isSensorSupported"
+
         /** Each output stays under the shell service's 200 000-character limit. */
         val SNAPSHOTS = listOf(
-            "system-logs.txt" to "logcat -d -v threadtime -t 4000 2>&1 | tail -c 190000",
             "crashes.txt" to "logcat -d -b crash -v threadtime 2>&1 | tail -c 100000",
             "meminfo.txt" to "dumpsys meminfo 2>&1 | tail -n 80",
             "diskstats.txt" to "dumpsys diskstats 2>&1 | head -n 40",

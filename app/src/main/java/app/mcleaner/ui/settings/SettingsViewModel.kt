@@ -71,6 +71,11 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         _unfrozen.value = null
     }
 
+    /** The unit has been on a while, the user opened MCleaner, and no start signal reached it this boot. */
+    val missedStart: Boolean = c.startup.let { st ->
+        app.mcleaner.core.policy.StartupGate.missedStart(st.bootCount(), st.lastStartedBoot, android.os.SystemClock.elapsedRealtime(), keepRunning = true)
+    }
+
     init {
         loadInstalled()
     }

@@ -45,7 +45,8 @@ class CacheCleanerTest {
 
     @Test
     fun externalCache_measuresThenEmptiesEachAppFolder() = runTest {
-        val du = "du -sk '/s/Android/data/a.b/cache' '/s/Android/data/c.d/cache' 2>/dev/null"
+        // «; true»: folders that do not exist make du exit non-zero, which is expected and not worth a warning.
+        val du = "du -sk '/s/Android/data/a.b/cache' '/s/Android/data/c.d/cache' 2>/dev/null; true"
         val fake = FakePrivileged(responses = mutableMapOf(du to app.mcleaner.core.model.ShellResult(0, "1024\t/s/Android/data/a.b/cache\n4\t/s/Android/data/c.d/cache\n")))
         val r = CacheCleaner(fake).clearExternal(listOf("a.b", "c.d"), root = "/s")
         assertEquals(du, fake.calls[0])

@@ -38,6 +38,8 @@ class MCleanerApp : Application() {
         )
         container = AppContainer(this)
         container.startJournalWatchers()
+        // Shows in the journal whether this process came from a start signal of this boot or from the user.
+        L.i("App", "boot ${container.startup.bootCount()}, last self-start in boot ${container.startup.lastStartedBoot} via ${container.startup.lastTrigger}")
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_RESULT, tr("Результат автоускорения", "Auto-boost result"), NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_WATCH, tr("Слежение за пробуждением", "Wake watching"), NotificationManager.IMPORTANCE_MIN))

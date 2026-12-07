@@ -1,0 +1,25 @@
+package app.mcleaner.data
+
+import android.content.Context
+import android.provider.Settings
+
+/** Which boot MCleaner last started in on its own, and through which signal. */
+class StartupStore(private val context: Context) {
+    private val prefs = context.getSharedPreferences("startup", Context.MODE_PRIVATE)
+
+    /** Settings.Global.BOOT_COUNT: grows by one with every boot of the unit; null if the firmware hides it. */
+    fun bootCount(): Int? = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }
+        .getOrDefault(-1).takeIf { it >= 0 }
+
+    val lastStartedBoot: Int? get() = prefs.getInt(KEY_BOOT, -1).takeIf { it >= 0 }
+    val lastTrigger: String? get() = prefs.getString(KEY_TRIGGER, null)
+
+    fun markStarted(boot: Int?, trigger: String) {
+        prefs.edit().putInt(KEY_BOOT, boot ?: -1).putString(KEY_TRIGGER, trigger).apply()
+    }
+
+    private companion object {
+        const val KEY_BOOT = "last_started_boot"
+        const val KEY_TRIGGER = "last_trigger"
+    }
+}

@@ -19,6 +19,8 @@ import app.mcleaner.core.update.LATEST_RELEASE_URL
 import app.mcleaner.core.update.ReleaseInfo
 import app.mcleaner.core.update.ReleaseParser
 import app.mcleaner.core.update.Retry
+import app.mcleaner.core.update.DownloadResume
+import app.mcleaner.core.log.L
 import app.mcleaner.core.update.RollbackScript
 import app.mcleaner.core.update.ShellSha
 import app.mcleaner.core.update.UPDATE_REPO
@@ -177,6 +179,7 @@ class UpdateManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                L.w("Update", "update to ${release.version} failed: ${describe(e)}", e)
                 _state.value = UpdateState.Failed(release, describe(e))
             }
         }
@@ -297,24 +300,62 @@ class UpdateManager(
         return LocalApk(apk, sha)
     }
 
-    /** Downloads into [target] and returns its SHA-256 (already checked against the release). */
+    /**
+     * Downloads into [target] and returns its SHA-256 (already checked against the release). The car network
+     * drops often: up to [DownloadResume.ATTEMPTS] attempts, each one continuing the `.part` file where the
+     * previous stopped (HTTP Range), so a drop at 90 % costs the last 10 %, not the whole file.
+     */
     private suspend fun download(release: ReleaseInfo, target: File): String = withContext(Dispatchers.IO) {
         if (!DownloadUrl.isAllowed(release.apkUrl)) throw IOException(tr("Недопустимая ссылка на файл обновления", "Invalid update download link"))
-        val tooBig = IOException(tr("Файл обновления слишком большой", "The update file is too large"))
-        if (DownloadUrl.tooBig(release.apkSize)) throw tooBig
+        if (DownloadUrl.tooBig(release.apkSize)) throw IOException(tr("Файл обновления слишком большой", "The update file is too large"))
         val dir = target.parentFile ?: throw IOException(tr("Нет папки для загрузки", "No download folder"))
         dir.mkdirs()
-        dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach { it.delete() }
         val part = File(target.path + ".part")
+        // A part of this very version is the start of the resume; parts of other versions are dead weight.
+        dir.listFiles().orEmpty().filter { it.name.endsWith(".part") && it != part }.forEach { it.delete() }
+        var attempt = 1
+        while (true) {
+            try {
+                downloadOnce(release, part)
+                break
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val retry = attempt < DownloadResume.ATTEMPTS && DownloadResume.retryable(e)
+                L.w("Update", "download attempt $attempt failed at ${part.length()} B: ${e.javaClass.simpleName}: ${e.message}" + if (retry) ", retrying" else "", e)
+                if (!retry) throw e
+                delay(DownloadResume.pauseMs(attempt))
+                attempt++
+            }
+        }
+        target.delete()
+        if (!part.renameTo(target)) throw IOException(tr("Не удалось сохранить файл", "Could not save the file"))
+        L.i("Update", "downloaded ${release.version}: ${target.length()} B in $attempt attempt(s)")
+        verified(target, release) ?: run {
+            target.delete()
+            throw IOException(tr("Файл скачался повреждённым, попробуйте ещё раз", "The downloaded file is corrupted, please try again"))
+        }
+    }
+
+    /** One request: continues [part] if the server agrees (206), otherwise starts it over. */
+    private fun downloadOnce(release: ReleaseInfo, part: File) {
+        val tooBig = IOException(tr("Файл обновления слишком большой", "The update file is too large"))
+        val have = if (part.isFile) part.length() else 0L
         val conn = open(release.apkUrl)
+        if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
         try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) throw HttpStatusException(conn.responseCode)
-            if (DownloadUrl.tooBig(conn.contentLengthLong)) throw tooBig
-            val total = release.apkSize.takeIf { it > 0 } ?: conn.contentLengthLong
-            var done = 0L
+            val append = when (DownloadResume.decide(have, conn.responseCode, conn.getHeaderField("Content-Range"))) {
+                DownloadResume.Decision.APPEND -> true
+                DownloadResume.Decision.RESTART -> false
+                DownloadResume.Decision.COMPLETE -> return
+                DownloadResume.Decision.FAIL -> throw HttpStatusException(conn.responseCode)
+            }
+            if (have > 0) L.i("Update", if (append) "resuming at $have B" else "server did not resume, starting over")
+            val total = release.apkSize.takeIf { it > 0 } ?: (conn.contentLengthLong + if (append) have else 0)
+            if (DownloadUrl.tooBig(total)) throw tooBig
+            var done = if (append) have else 0L
             var shown = -1
             conn.inputStream.use { input ->
-                part.outputStream().use { out ->
+                java.io.FileOutputStream(part, append).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
@@ -330,17 +371,13 @@ class UpdateManager(
                     }
                 }
             }
+            // A connection that ends early without an error still leaves a short file: retry it as a drop.
+            if (total > 0 && done < total) throw java.io.EOFException("connection closed at $done of $total B")
         } catch (e: Exception) {
-            part.delete()
+            if (e === tooBig) part.delete()
             throw e
         } finally {
             conn.disconnect()
-        }
-        target.delete()
-        if (!part.renameTo(target)) throw IOException(tr("Не удалось сохранить файл", "Could not save the file"))
-        verified(target, release) ?: run {
-            target.delete()
-            throw IOException(tr("Файл скачался повреждённым, попробуйте ещё раз", "The downloaded file is corrupted, please try again"))
         }
     }
 
@@ -518,7 +555,8 @@ class UpdateManager(
     private fun describe(e: Throwable?): String = when (e) {
         is HttpStatusException -> if (e.code == 403) tr("GitHub временно ограничил запросы, попробуйте позже", "GitHub has temporarily rate-limited requests, try again later") else tr("GitHub ответил ошибкой ${e.code}", "GitHub returned error ${e.code}")
         is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException,
-        is java.net.NoRouteToHostException, is javax.net.ssl.SSLException -> tr("Нет связи с GitHub", "Cannot reach GitHub")
+        is java.net.NoRouteToHostException, is javax.net.ssl.SSLException, is java.net.SocketException,
+        is java.io.EOFException -> tr("Нет связи с GitHub", "Cannot reach GitHub")
         is java.io.FileNotFoundException -> tr("Нет доступа к папке для загрузки: ${e.message}", "No access to the download folder: ${e.message}")
         is IOException -> e.message?.replaceFirstChar(Char::uppercase) ?: tr("Ошибка ввода-вывода", "I/O error")
         null -> tr("Неизвестная ошибка", "Unknown error")

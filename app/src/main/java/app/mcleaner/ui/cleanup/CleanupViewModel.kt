@@ -39,7 +39,7 @@ class CleanupViewModel(private val c: AppContainer) : ViewModel() {
 
     fun clearAllCache() = work {
         val before = c.apps.totalCacheBytes()
-        val apps = c.apps.loadApps()
+        val apps = c.apps.loadApps(light = true)
         val whitelist = c.settings.current().whitelist
         // Same protection as Boost: apps in use (playing, navigating, accessibility, launcher, keyboard) keep their cache.
         val ctx = c.boostContext()

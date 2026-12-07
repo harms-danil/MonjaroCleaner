@@ -98,6 +98,15 @@ fun SettingsScreen() {
                     checked = settings?.keepRunning != false,
                     onChange = vm::setKeepRunning,
                 )
+                if (settings?.keepRunning != false && vm.missedStart) {
+                    Text(
+                        tr(
+                            "В это включение магнитола не прислала MCleaner ни одного сигнала о старте (загрузка, подключение телефона по Bluetooth, установка времени), поэтому он запустился, только когда вы его открыли. Если так каждый раз — прошивка не даёт сторонним приложениям стартовать сами. Обходной путь: автозапуск MCleaner из другого приложения, например из MConfig+, если в нём есть такая функция.",
+                            "This time the head unit sent MCleaner no start signal (boot, phone over Bluetooth, clock set), so it started only when you opened it. If this happens every time, the firmware does not let third-party apps start on their own. Workaround: start MCleaner from another app's autostart, e.g. MConfig+, if it has one.",
+                        ),
+                        color = app.mcleaner.ui.theme.Palette.Warn,
+                    )
+                }
                 SwitchRow(
                     title = tr("Автоускорение", "Auto-boost"),
                     subtitle = tr("После загрузки (через 90 с) и пробуждения магнитолы (через 30 с), не чаще раза в 10 минут. Работает, только если Shizuku запущен.", "After boot (in 90 s) and head unit wake-up (in 30 s), at most once every 10 minutes. Works only while Shizuku is running."),

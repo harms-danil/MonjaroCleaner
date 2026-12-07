@@ -148,7 +148,7 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
             }
             _ui.value = _ui.value.copy(testing = true)
             // Read test: APKs of apps that are not running, so their files are unlikely to be in memory.
-            val notRunning = c.apps.loadApps().filter { !it.isRunning }.map { it.packageName }
+            val notRunning = c.apps.loadApps(light = true).filter { !it.isRunning }.map { it.packageName }
             val pm = c.appContext.packageManager
             val files = notRunning.mapNotNull { runCatching { File(pm.getApplicationInfo(it, 0).sourceDir) }.getOrNull() }
             val r = c.maintenance.speedTest(files)

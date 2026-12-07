@@ -16,6 +16,8 @@ import app.mcleaner.core.parse.DumpsysMeminfoParser
 import app.mcleaner.core.parse.CpuInfoParser
 import app.mcleaner.core.parse.DumpsysStateParsers
 import app.mcleaner.core.parse.ExternalCacheParser
+import app.mcleaner.core.parse.RunningParser
+import kotlinx.coroutines.sync.withLock
 import app.mcleaner.core.policy.InstalledApp
 import app.mcleaner.core.policy.ProtectedPackages
 import app.mcleaner.privileged.Privileged
@@ -39,15 +41,52 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         }
     }
 
-    suspend fun loadApps(): List<AppInfo> = withContext(Dispatchers.IO) {
+    /** Last `dumpsys meminfo` result: it takes 4–11 s on the head unit, so it is reused for [PSS_TTL_MS]. */
+    private var pssCache: Pair<Long, Map<String, Long>>? = null
+    private val pssLock = kotlinx.coroutines.sync.Mutex()
+
+    /** After Boost or Close the memory picture changed: the next load measures again. */
+    fun invalidateMemory() {
+        pssCache = null
+    }
+
+    private suspend fun pssByPackage(packages: Set<String>): Map<String, Long>? = pssLock.withLock {
+        val now = android.os.SystemClock.elapsedRealtime()
+        pssCache?.let { (at, map) -> if (now - at < PSS_TTL_MS) return@withLock map }
+        val r = privileged.exec("dumpsys meminfo")
+        if (!r.ok) return@withLock null
+        DumpsysMeminfoParser.parse(r.out, packages).associate { it.packageName to it.pssKb }.also { pssCache = now to it }
+    }
+
+    /** Packages with a process right now, from `ps` (fast). Null without Shizuku or if ps failed. */
+    suspend fun runningPackages(packages: Set<String>): Set<String>? {
+        if (!privileged.isAvailable) return null
+        val r = privileged.exec("ps -A -o NAME")
+        return if (r.ok) RunningParser.packages(r.out, packages).takeIf { it.isNotEmpty() } else null
+    }
+
+    /**
+     * [light]: only what Boost and cleanup need (installed apps and which are running) — no memory, cache
+     * or CPU figures, so it takes a fraction of a second instead of many seconds on the head unit.
+     */
+    suspend fun loadApps(light: Boolean = false): List<AppInfo> = withContext(Dispatchers.IO) {
         @Suppress("DEPRECATION")
         val installed = pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS)
         val packages = installed.map { it.packageName }.toSet()
-        val pss: Map<String, Long>? = if (privileged.isAvailable) {
-            val r = privileged.exec("dumpsys meminfo")
-            if (r.ok) DumpsysMeminfoParser.parse(r.out, packages).associate { it.packageName to it.pssKb } else null
-        } else {
-            null
+        val running = runningPackages(packages)
+        val pss: Map<String, Long>? = if (privileged.isAvailable && !light) pssByPackage(packages) else null
+        if (light) {
+            return@withContext installed.map { ai ->
+                AppInfo(
+                    packageName = ai.packageName,
+                    label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(ai.packageName),
+                    isSystem = ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                    isRunning = running?.contains(ai.packageName) ?: false,
+                    pssKb = null,
+                    cacheBytes = null,
+                    isFrozen = !ai.enabled,
+                )
+            }
         }
         val external: Map<String, Long> = if (privileged.isAvailable) {
             val root = Environment.getExternalStorageDirectory().path
@@ -74,8 +113,9 @@ class AppsRepository(private val context: Context, private val privileged: Privi
                 packageName = ai.packageName,
                 label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(ai.packageName),
                 isSystem = ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
-                isRunning = pss?.containsKey(ai.packageName) ?: false,
-                pssKb = pss?.get(ai.packageName),
+                // Running from ps (fresh); memory from the possibly cached meminfo, only for apps still running.
+                isRunning = running?.contains(ai.packageName) ?: (pss?.containsKey(ai.packageName) ?: false),
+                pssKb = pss?.get(ai.packageName)?.takeIf { running == null || ai.packageName in running },
                 cacheBytes = ExternalCacheParser.combine(cache, external[ai.packageName]),
                 isFrozen = !ai.enabled,
                 cpuPercent = cpu?.let { it[ai.packageName] ?: 0.0 },
@@ -194,6 +234,7 @@ class AppsRepository(private val context: Context, private val privileged: Privi
 
     private companion object {
         const val PER_USER_RANGE = 100_000
+        const val PSS_TTL_MS = 20_000L
 
         /** Settings.Secure.ENABLED_NOTIFICATION_LISTENERS is @hide. */
         const val ENABLED_NOTIFICATION_LISTENERS = "enabled_notification_listeners"

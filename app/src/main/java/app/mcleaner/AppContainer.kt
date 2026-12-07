@@ -36,6 +36,7 @@ class AppContainer(context: Context) {
     /** First: sets the app language before any text is produced. */
     val ui = app.mcleaner.data.UiPrefs(appContext)
     val settings = SettingsStore(appContext)
+    val startup = app.mcleaner.data.StartupStore(appContext)
     val shizuku = ShizukuPrivileged(appContext)
     val stats = SystemStatsRepository(appContext, shizuku)
     val apps = AppsRepository(appContext, shizuku)
@@ -65,7 +66,26 @@ class AppContainer(context: Context) {
     /** Journal: state changes of Shizuku, updates and settings, as they happen. */
     fun startJournalWatchers() {
         appScope.launch { shizuku.state.collect { L.i("Shizuku", "state $it") } }
-        appScope.launch { updates.state.collect { L.i("Update", "state $it") } }
+        appScope.launch {
+            // Short entries: the stage and the version, download progress only every 25 %, never the release notes.
+            var last: String? = null
+            updates.state.collect { st ->
+                val line = when (st) {
+                    is app.mcleaner.update.UpdateState.Downloading -> "downloading ${st.release.version}: ${(st.progress * 100).toInt() / 25 * 25}%"
+                    is app.mcleaner.update.UpdateState.Available -> "available ${st.release.version}"
+                    is app.mcleaner.update.UpdateState.NeedsPermission -> "needs install permission for ${st.release.version}"
+                    is app.mcleaner.update.UpdateState.Installing -> "installing ${st.release.version}"
+                    is app.mcleaner.update.UpdateState.Failed -> "failed ${st.release.version}: ${st.message}"
+                    is app.mcleaner.update.UpdateState.CheckFailed -> "check failed: ${st.message}"
+                    // Not javaClass.simpleName: R8 renames classes in the release build («vc2»).
+                    app.mcleaner.update.UpdateState.Idle -> "idle"
+                    app.mcleaner.update.UpdateState.Checking -> "checking"
+                    app.mcleaner.update.UpdateState.UpToDate -> "up to date"
+                }
+                if (line != last) L.i("Update", line)
+                last = line
+            }
+        }
         appScope.launch {
             var before: app.mcleaner.data.Settings? = null
             settings.settings.collect { s ->
@@ -110,6 +130,8 @@ class AppContainer(context: Context) {
         } catch (e: Exception) {
             L.e("Boost", "failed", e)
             throw e
+        } finally {
+            apps.invalidateMemory()
         }
         L.i(
             "Boost",
@@ -161,7 +183,7 @@ class AppContainer(context: Context) {
 
     val boost = BoostUseCase(
         privileged = shizuku,
-        loadApps = apps::loadApps,
+        loadApps = { apps.loadApps(light = true) },
         buildContext = ::boostContext,
         readFreeRamKb = stats::freeRamKb,
         totalCacheBytes = apps::totalCacheBytes,

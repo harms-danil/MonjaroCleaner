@@ -13,7 +13,14 @@ object VoldTrimLog {
     private val failed = Regex("""Trim failed on ([^:\s]+): (.+)$""")
 
     /** The storage (or its driver) does not take TRIM at all: nothing to fix, nothing wrong. */
-    fun unsupported(e: TrimEvent.Failed): Boolean = e.reason.contains("not supported", ignoreCase = true)
+    fun unsupported(e: TrimEvent.Failed): Boolean =
+        listOf("not supported", "not a typewriter", "inappropriate ioctl").any { e.reason.contains(it, ignoreCase = true) }
+
+    /** Every partition that reported back refused TRIM as unsupported: there is nothing to maintain on this unit. */
+    fun noneSupported(events: List<TrimEvent>): Boolean {
+        val results = events.filter { it !is TrimEvent.Started }
+        return results.isNotEmpty() && results.all { it is TrimEvent.Failed && unsupported(it) }
+    }
 
     /** `logcat -d -s vold` output → trim events in order. */
     fun parse(out: String): List<TrimEvent> = out.lineSequence().mapNotNull { line ->

@@ -51,4 +51,23 @@ class StorageLogsTest {
         assertEquals(true, VoldTrimLog.unsupported(TrimEvent.Failed("/data", "Operation not supported on transport endpoint")))
         assertEquals(false, VoldTrimLog.unsupported(TrimEvent.Failed("/data", "I/O error")))
     }
+
+    @Test
+    fun `ENOTTY means the partition does not take TRIM either`() {
+        assertEquals(true, VoldTrimLog.unsupported(TrimEvent.Failed("/ota_download", "Not a typewriter")))
+        assertEquals(true, VoldTrimLog.unsupported(TrimEvent.Failed("/x", "Inappropriate ioctl for device")))
+    }
+
+    @Test
+    fun `nothing supports TRIM when every partition refused it as unsupported`() {
+        val car = listOf(
+            TrimEvent.Started("/data"), TrimEvent.Failed("/data", "Operation not supported on transport endpoint"),
+            TrimEvent.Started("/ota_download"), TrimEvent.Failed("/ota_download", "Not a typewriter"),
+            TrimEvent.Started("/ivres"), TrimEvent.Failed("/ivres", "Operation not supported on transport endpoint"),
+        )
+        assertEquals(true, VoldTrimLog.noneSupported(car))
+        assertEquals(false, VoldTrimLog.noneSupported(car + TrimEvent.Trimmed("/cache", 10, 5)))
+        assertEquals(false, VoldTrimLog.noneSupported(listOf(TrimEvent.Started("/data"))))
+        assertEquals(false, VoldTrimLog.noneSupported(listOf(TrimEvent.Failed("/data", "I/O error"))))
+    }
 }

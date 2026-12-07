@@ -143,6 +143,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
     fun stop(app: AppInfo) = act(tr("${app.label}: закрыто", "${app.label}: closed"), tr("${app.label}: не удалось закрыть", "${app.label}: could not close")) {
         c.shizuku.exec("am force-stop ${shellQuote(app.packageName)}").ok.also { ok ->
             if (ok) c.shizuku.removeTasks(listOf(app.packageName), c.apps.currentUser())
+            c.apps.invalidateMemory()
         }
     }
 
