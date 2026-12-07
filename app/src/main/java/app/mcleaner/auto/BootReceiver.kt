@@ -24,18 +24,7 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as MCleanerApp
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val startup = app.container.startup
-                val boot = startup.bootCount()
-                val what = StartupGate.action(boot, startup.lastStartedBoot)
-                L.i("Boot", "${action.substringAfterLast('.')}: boot $boot, last started in ${startup.lastStartedBoot} -> $what")
-                app.container.syncBackgroundWork()
-                if (what == StartupGate.Action.FULL_START) {
-                    startup.markStarted(boot, action.substringAfterLast('.'))
-                    val s = app.container.settings.current()
-                    if (s.autoBoost) AutoBoostScheduler.schedule(context, AutoBoostGate.BOOT_DELAY_MS)
-                    // After a real boot adbd may still be starting: first attempt a bit later, then retries.
-                    if (s.shizukuAutostart) ShizukuAutostartWorker.enqueue(context, delayMs = if (action in BOOT_ACTIONS) 20_000 else 5_000)
-                }
+                app.container.onStartSignal(action.substringAfterLast('.'), afterRealBoot = action in BOOT_ACTIONS)
             } finally {
                 pending.finish()
             }

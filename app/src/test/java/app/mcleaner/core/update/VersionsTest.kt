@@ -100,6 +100,13 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun `apps kept from starting with the unit survive a round trip and default to none`() {
+        val data = BackupData(setOf("a.b"), emptySet(), autoBoost = false, stopGoogle = false, noAutostart = setOf("ru.vk.store"))
+        assertEquals(data, SettingsBackup.decode(SettingsBackup.encode(data)))
+        assertEquals(emptySet<String>(), SettingsBackup.decode("""{"format":1,"whitelist":["a.b"]}""")!!.noAutostart)
+    }
+
+    @Test
     fun `1_7_0 fields survive a round trip`() {
         val data = BackupData(setOf("a.b"), emptySet(), autoBoost = false, stopGoogle = false, gentleTrim = false, noBackground = setOf("com.huawei.hwid"), weeklyMaintenance = true)
         assertEquals(data, SettingsBackup.decode(SettingsBackup.encode(data)))

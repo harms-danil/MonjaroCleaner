@@ -64,6 +64,8 @@ data class BackupData(
     val gentleTrim: Boolean = true,
     val noBackground: Set<String> = emptySet(),
     val weeklyMaintenance: Boolean = false,
+    /** Added in 1.10.0: apps kept from starting with the unit. */
+    val noAutostart: Set<String> = emptySet(),
 )
 
 object SettingsBackup {
@@ -86,6 +88,7 @@ object SettingsBackup {
         .put("gentleTrim", d.gentleTrim)
         .put("noBackground", JSONArray(d.noBackground.sorted()))
         .put("weeklyMaintenance", d.weeklyMaintenance)
+        .put("noAutostart", JSONArray(d.noAutostart.sorted()))
         .toString(2)
 
     fun decode(text: String): BackupData? = try {
@@ -106,6 +109,7 @@ object SettingsBackup {
                 gentleTrim = o.optBoolean("gentleTrim", true),
                 noBackground = if (o.has("noBackground")) o.packages("noBackground") else emptySet(),
                 weeklyMaintenance = o.optBoolean("weeklyMaintenance", false),
+                noAutostart = if (o.has("noAutostart")) o.packages("noAutostart") else emptySet(),
             )
         }
     } catch (_: JSONException) {

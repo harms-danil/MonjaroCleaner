@@ -35,12 +35,15 @@ data class Settings(
     /** Compile apps and trim storage once a week. */
     val weeklyMaintenance: Boolean = false,
     val lastMaintenanceMs: Long? = null,
+    /** «Автозапуск» off: MCleaner keeps these apps force-stopped, so they get no start signals. */
+    val noAutostart: Set<String> = emptySet(),
 ) {
     fun toBackup() = BackupData(
         whitelist = whitelist, frozen = frozen, autoBoost = autoBoost, stopGoogle = stopGoogle,
         scheduleMinutes = scheduleMinutes, lowMemoryAlert = lowMemoryAlert, lowMemoryPercent = lowMemoryPercent,
         shizukuAutostart = shizukuAutostart, keepRunning = keepRunning,
         gentleTrim = gentleTrim, noBackground = noBackground, weeklyMaintenance = weeklyMaintenance,
+        noAutostart = noAutostart,
     )
 }
 
@@ -91,6 +94,11 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setWeeklyMaintenance(on: Boolean) = userEdit { it[WEEKLY_MAINT] = on }
 
+    suspend fun setNoAutostart(pkg: String, off: Boolean) = userEdit { p ->
+        val cur = p[NO_AUTOSTART] ?: emptySet()
+        p[NO_AUTOSTART] = if (off) cur + pkg else cur - pkg
+    }
+
     suspend fun setLastMaintenance(ms: Long) = context.dataStore.edit { it[LAST_MAINT] = ms }
 
     /**
@@ -109,6 +117,7 @@ class SettingsStore(private val context: Context) {
         p[GENTLE_TRIM] = d.gentleTrim
         p[NO_BACKGROUND] = d.noBackground
         p[WEEKLY_MAINT] = d.weeklyMaintenance
+        p[NO_AUTOSTART] = d.noAutostart
         p[INITIALIZED] = true
     }
 
@@ -138,6 +147,7 @@ class SettingsStore(private val context: Context) {
             p[GENTLE_TRIM] = backup.gentleTrim
             p[NO_BACKGROUND] = backup.noBackground
             p[WEEKLY_MAINT] = backup.weeklyMaintenance
+            p[NO_AUTOSTART] = backup.noAutostart
         }
         p[INITIALIZED] = true
     }
@@ -159,6 +169,7 @@ class SettingsStore(private val context: Context) {
         noBackground = this[NO_BACKGROUND] ?: emptySet(),
         weeklyMaintenance = this[WEEKLY_MAINT] ?: false,
         lastMaintenanceMs = this[LAST_MAINT],
+        noAutostart = this[NO_AUTOSTART] ?: emptySet(),
     )
 
     companion object {
@@ -189,5 +200,6 @@ class SettingsStore(private val context: Context) {
         private val NO_BACKGROUND = stringSetPreferencesKey("no_background")
         private val WEEKLY_MAINT = booleanPreferencesKey("weekly_maintenance")
         private val LAST_MAINT = longPreferencesKey("last_maintenance")
+        private val NO_AUTOSTART = stringSetPreferencesKey("no_autostart")
     }
 }

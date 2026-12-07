@@ -3,6 +3,7 @@ package app.mcleaner.ui
 import app.mcleaner.core.i18n.tr
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -56,6 +58,7 @@ private enum class Tab(private val ru: String, private val en: String, val icon:
     APPS("Приложения", "Apps", Icons.Outlined.Apps),
     CLEANUP("Очистка", "Cleanup", Icons.Outlined.CleaningServices),
     MAINTENANCE("Обслуживание", "Maintenance", Icons.Outlined.Build),
+    AUTOSTART("Автозапуск", "Autostart", Icons.Outlined.PowerSettingsNew),
     JOURNAL("Журнал", "Journal", Icons.Outlined.Description),
     SETTINGS("Настройки", "Settings", Icons.Outlined.Settings),
     ABOUT("О программе", "About", Icons.Outlined.Info),
@@ -88,7 +91,7 @@ fun MainScreen() {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SideMenu(selected = tab, onSelect = { tab = it })
         Column(Modifier.weight(1f).fillMaxHeight().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (shizuku != ShizukuState.READY && tab != Tab.SETTINGS.ordinal && tab != Tab.ABOUT.ordinal && tab != Tab.MAINTENANCE.ordinal && tab != Tab.JOURNAL.ordinal) {
+            if (shizuku != ShizukuState.READY && tab != Tab.SETTINGS.ordinal && tab != Tab.ABOUT.ordinal && tab != Tab.MAINTENANCE.ordinal && tab != Tab.JOURNAL.ordinal && tab != Tab.AUTOSTART.ordinal) {
                 FullModeBanner(shizuku) { tab = Tab.SETTINGS.ordinal }
             }
             Box(Modifier.weight(1f)) {
@@ -97,6 +100,7 @@ fun MainScreen() {
                     Tab.APPS -> AppsScreen()
                     Tab.CLEANUP -> CleanupScreen()
                     Tab.MAINTENANCE -> app.mcleaner.ui.maintenance.MaintenanceScreen()
+                    Tab.AUTOSTART -> app.mcleaner.ui.autostart.AutostartScreen()
                     Tab.JOURNAL -> app.mcleaner.ui.journal.JournalScreen()
                     Tab.SETTINGS -> SettingsScreen()
                     Tab.ABOUT -> AboutScreen()
@@ -114,6 +118,8 @@ private fun SideMenu(selected: Int, onSelect: (Int) -> Unit) {
         Modifier.fillMaxHeight().width(220.dp).padding(start = 12.dp, top = 12.dp, bottom = 12.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
+            // Nine sections: on a 720-pixel screen with system bars they may not all fit.
+            .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

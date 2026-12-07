@@ -13,11 +13,22 @@ import app.mcleaner.core.parse.MemInfoParser
 import app.mcleaner.domain.BoostReport
 import app.mcleaner.ui.common.Formatters
 import java.io.File
+import kotlinx.coroutines.launch
 
 /** Optional home-screen widget (where the launcher supports widgets): free RAM and a «Ускорить» tap target. */
 class BoostWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { manager.updateAppWidget(it, views(context, null)) }
+        // Android updates widgets at boot even when the firmware has force-stopped MCleaner: use it as a start signal.
+        val pending = goAsync()
+        val app = context.applicationContext as app.mcleaner.MCleanerApp
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                app.container.onStartSignal("WIDGET", afterRealBoot = android.os.SystemClock.elapsedRealtime() < 5 * 60_000L)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     companion object {

@@ -49,6 +49,7 @@ class AppContainer(context: Context) {
     val adbAutostart = app.mcleaner.privileged.AdbAutostart(appContext)
 
     val maintenance = app.mcleaner.domain.Maintenance(appContext, shizuku)
+    val autostart = app.mcleaner.data.AutostartRepository(appContext, shizuku, apps)
     val backgroundLimiter = app.mcleaner.domain.BackgroundLimiter(shizuku)
 
     /** Whitelist and the launcher fully (navigator, music, home screen), other user apps by profile. */
@@ -111,7 +112,7 @@ class AppContainer(context: Context) {
             field("autoBoost") { it.autoBoost }, field("stopGoogle") { it.stopGoogle }, field("scheduleMinutes") { it.scheduleMinutes },
             field("lowMemoryAlert") { it.lowMemoryAlert }, field("lowMemoryPercent") { it.lowMemoryPercent },
             field("shizukuAutostart") { it.shizukuAutostart }, field("keepRunning") { it.keepRunning }, field("gentleTrim") { it.gentleTrim },
-            field("weeklyMaintenance") { it.weeklyMaintenance }, field("lastMaintenanceMs") { it.lastMaintenanceMs },
+            field("weeklyMaintenance") { it.weeklyMaintenance }, field("noAutostart") { it.noAutostart }, field("lastMaintenanceMs") { it.lastMaintenanceMs },
             field("lastAutoBoostMs") { it.lastAutoBoostMs },
         ).joinToString("; ")
     }
@@ -148,6 +149,26 @@ class AppContainer(context: Context) {
             ),
         )
         report
+    }
+
+    /**
+     * A start-of-drive signal: boot, phone over Bluetooth, time set, or the home-screen widget (Android updates
+     * widgets at boot even for force-stopped apps, so the widget starts MCleaner where the firmware stops it).
+     * The first signal of a boot does the full start; later ones only keep the background service running.
+     */
+    suspend fun onStartSignal(trigger: String, afterRealBoot: Boolean) {
+        val boot = startup.bootCount()
+        val what = app.mcleaner.core.policy.StartupGate.action(boot, startup.lastStartedBoot)
+        L.i("Boot", "$trigger: boot $boot, last started in ${startup.lastStartedBoot} -> $what")
+        syncBackgroundWork()
+        if (what != app.mcleaner.core.policy.StartupGate.Action.FULL_START) return
+        startup.markStarted(boot, trigger)
+        val s = settings.current()
+        if (s.autoBoost) AutoBoostScheduler.schedule(appContext, app.mcleaner.core.policy.AutoBoostGate.BOOT_DELAY_MS)
+        // After a real boot adbd may still be starting: first attempt a bit later, then retries.
+        if (s.shizukuAutostart) app.mcleaner.auto.ShizukuAutostartWorker.enqueue(appContext, delayMs = if (afterRealBoot) 20_000 else 5_000)
+        // Apps the user does not want at start: stop them again once they have had time to come up.
+        if (s.noAutostart.isNotEmpty()) app.mcleaner.auto.AutostartEnforceWorker.enqueue(appContext)
     }
 
     /** Start/stop the background service and the periodic boost to match the settings. */
