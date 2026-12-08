@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
@@ -44,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,23 +155,6 @@ fun DiagnosticsScreen() {
             text = { Text(tr("${l.path} будет удалена со всем содержимым. Это папка, которую ${labelOf(l.packageName)} создало во время проверки; исходная папка приложения не затрагивается.", "${l.path} is deleted with everything in it. It is the folder ${labelOf(l.packageName)} made during a test; the app's own folder is not touched.")) },
             confirmButton = { Button(onClick = { deleting = null; vm.deleteLeftoverOf(l) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Удалить", "Delete")) } },
             dismissButton = { TextButton(onClick = { deleting = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
-        )
-    }
-    val open by vm.openReport.collectAsStateWithLifecycle()
-    open?.let { o ->
-        AlertDialog(
-            onDismissRequest = vm::closeReport,
-            modifier = Modifier.fillMaxWidth(0.85f),
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-            title = { Text(tr("Отчёт: ${labelOf(o.report.packageName)}, ${o.report.time}", "Report: ${labelOf(o.report.packageName)}, ${o.report.time}")) },
-            text = {
-                Box(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer {
-                        Text(o.text ?: tr("Не удалось прочитать файл: нет доступа к памяти?", "Could not read the file: no storage access?"), fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = vm::closeReport, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Закрыть", "Close")) } },
         )
     }
     DiagDialogs(vm)

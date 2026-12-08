@@ -20,7 +20,19 @@ import java.util.concurrent.Executors
  * Only `GET /<random token>/` (a page) and `/<token>/mcleaner-log.zip` are answered; it stops by itself
  * after [LIFETIME_MS]. Plain HTTP inside the car's own Wi-Fi; the token keeps strangers out.
  */
-class LogShareServer(private val exporter: LogExporter, private val cacheDir: File) {
+class LogShareServer(private val payload: Payload, private val cacheDir: File) {
+    /** What the link gives: the journal archive or one «Диагностика» report. */
+    class Payload(
+        val title: String,
+        val button: String,
+        val about: String,
+        val contentType: String,
+        val fileName: () -> String,
+        val write: suspend (OutputStream) -> Unit,
+    )
+
+    constructor(exporter: LogExporter, cacheDir: File) : this(journal(exporter), cacheDir)
+
     /** [links]: what to show, the first one goes into the QR code. */
     data class Session(val links: List<Pair<app.mcleaner.core.log.NetKind, String>>, val fallback: Boolean, val stopsAtMs: Long) {
         val url: String? get() = links.firstOrNull()?.second
@@ -81,7 +93,7 @@ class LogShareServer(private val exporter: LogExporter, private val cacheDir: Fi
                 L.i("Share", "request from ${c.inetAddress.hostAddress}: $route")
                 val out = BufferedOutputStream(c.getOutputStream())
                 when (route) {
-                    ShareRoute.PAGE -> respond(out, 200, "text/html; charset=utf-8", PAGE.toByteArray(), head)
+                    ShareRoute.PAGE -> respond(out, 200, "text/html; charset=utf-8", page(payload).toByteArray(), head)
                     ShareRoute.ZIP -> sendZip(out, head)
                     ShareRoute.NOT_ALLOWED -> respond(out, 405, "text/plain", "Method not allowed".toByteArray(), head)
                     ShareRoute.NOT_FOUND -> respond(out, 404, "text/plain", "Not found".toByteArray(), head)
@@ -91,17 +103,17 @@ class LogShareServer(private val exporter: LogExporter, private val cacheDir: Fi
     }
 
     private fun sendZip(out: OutputStream, head: Boolean) {
-        val f = File(cacheDir, "share-" + System.nanoTime() + ".zip")
+        val f = File(cacheDir, "share-" + System.nanoTime() + ".tmp")
         try {
-            f.outputStream().use { runBlocking { exporter.writeZip(it) } }
-            val name = exporter.fileName()
+            f.outputStream().use { runBlocking { payload.write(it) } }
+            val name = payload.fileName()
             out.write(
-                ("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: ${f.length()}\r\n" +
+                ("HTTP/1.1 200 OK\r\nContent-Type: ${payload.contentType}\r\nContent-Length: ${f.length()}\r\n" +
                     "Content-Disposition: attachment; filename=\"$name\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray(),
             )
             if (!head) f.inputStream().use { it.copyTo(out) }
             out.flush()
-            L.i("Share", "zip sent: ${f.length()} B")
+            L.i("Share", "file sent: ${f.length()} B")
         } finally {
             f.delete()
         }
@@ -123,15 +135,37 @@ class LogShareServer(private val exporter: LogExporter, private val cacheDir: Fi
     companion object {
         const val LIFETIME_MS = 15 * 60_000L
 
-        private val PAGE = """
+        /** The journal archive, built at download time. */
+        fun journal(exporter: LogExporter) = Payload(
+            title = "MCleaner — журнал",
+            button = "Скачать журнал (zip)",
+            about = "Архив собирается на магнитоле в момент скачивания: журнал MCleaner, сводка об устройстве и настройках, а при запущенном Shizuku — системный журнал, память и накопитель.",
+            contentType = "application/zip",
+            fileName = exporter::fileName,
+            write = { exporter.writeZip(it) },
+        )
+
+        /** One saved file as it is, for example a «Диагностика» report. */
+        fun file(f: File, title: String) = Payload(
+            title = title,
+            button = "Скачать ${f.name}",
+            about = "Отчёт MCleaner, сохранённый на магнитоле.",
+            contentType = "text/plain; charset=utf-8",
+            fileName = { f.name },
+            write = { out -> f.inputStream().use { it.copyTo(out) } },
+        )
+
+        private fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+        private fun page(p: Payload) = """
             <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>MCleaner — журнал</title>
+            <title>${esc(p.title)}</title>
             <style>body{font-family:system-ui,sans-serif;margin:24px;max-width:560px;color:#1b1b1f;background:#f6f6fa}
             a.b{display:block;text-align:center;background:#1565c0;color:#fff;padding:16px;border-radius:12px;text-decoration:none;font-size:18px;margin:24px 0}
             p{color:#444;line-height:1.45}</style></head><body>
-            <h1>MCleaner — журнал</h1>
-            <p>Архив собирается на магнитоле в момент скачивания: журнал MCleaner, сводка об устройстве и настройках, а при запущенном Shizuku — системный журнал, память и накопитель.</p>
-            <a class="b" href="${ShareRoute.ZIP_NAME}">Скачать журнал (zip)</a>
+            <h1>${esc(p.title)}</h1>
+            <p>${esc(p.about)}</p>
+            <a class="b" href="${ShareRoute.ZIP_NAME}">${esc(p.button)}</a>
             <p>Ссылка работает, пока на магнитоле открыто окно с QR-кодом, и не дольше 15 минут.</p>
             </body></html>
         """.trimIndent()

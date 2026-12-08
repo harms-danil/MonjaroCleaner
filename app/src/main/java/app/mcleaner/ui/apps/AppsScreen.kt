@@ -238,10 +238,17 @@ fun DiagDialogs(vm: AppsViewModel) {
     val copyMissing by vm.copyMissing.collectAsStateWithLifecycle()
     val confirm by vm.restoreConfirm.collectAsStateWithLifecycle()
     confirm?.let { RestoreConfirmDialog(it, onConfirm = { vm.restoreFolderTest(it.record, confirmed = true) }, onCancel = vm::cancelRestoreConfirm) }
+    var sharing by remember { mutableStateOf<app.mcleaner.domain.DiagReports.Report?>(null) }
+    val save = rememberReportSaver()
+    val reportActions = ReportActions(vm::runDiagnosis, vm::openReport, { sharing = it }, save)
     diag?.let { DiagnosticsDialog(
             it, folderTests, vm::closeDiag,
             FolderActions(vm::startFolderTest, vm::restoreFolderTest, vm::forgetFolderTest, vm::deleteLeftover, vm::rebootUnit, copyMissing),
+            reportActions,
         ) }
+    val open by vm.openReport.collectAsStateWithLifecycle()
+    open?.let { ReportViewer(it, labelOf = { pkg -> vm.ui.value.apps.firstOrNull { a -> a.packageName == pkg }?.label ?: pkg }, onClose = vm::closeReport, actions = reportActions) }
+    sharing?.let { r -> ReportShareDialog(r) { sharing = null } }
 }
 
 /** Running tests with «Вернуть папку» (and «Забыть проверку…» when the copy is gone). */

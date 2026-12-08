@@ -238,6 +238,7 @@ class AppDiagnostics(private val context: Context, private val shell: Privileged
             val dir = File(android.os.Environment.getExternalStorageDirectory(), "MCleaner/diag").apply { mkdirs() }
             val f = File(dir, "$packageName-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".txt")
             f.writeText("MCleaner — диагностика $packageName, ${Date()}\n" + report)
+            DiagReports.prune(packageName, f.name)
             f.path
         }.onFailure { L.w("Diag", "report not saved", it) }.getOrNull()
         L.i("Diag", "diagnosis of $packageName done: ${connections.size} endpoint(s), ${digest.lines} log line(s), file=$file")

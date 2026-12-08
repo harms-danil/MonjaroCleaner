@@ -43,8 +43,12 @@ fun DiagnosticsDialog(
     tests: List<FolderTestRecord>,
     onClose: () -> Unit,
     folderActions: FolderActions,
+    reportActions: ReportActions,
 ) {
     val running = state.step != null
+    var ask by remember { mutableStateOf<String?>(null) }
+    val test = tests.firstOrNull { it.packageName == state.packageName }
+    val canStartFolderTest = test == null && state.lookup is FolderTests.Lookup.Found
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = !running)) {
         Surface(
             modifier = Modifier.widthIn(max = 1100.dp).padding(horizontal = 32.dp),
@@ -54,10 +58,25 @@ fun DiagnosticsDialog(
         ) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp)) {
                 Text(tr("Диагностика: ${state.label}", "Diagnostics: ${state.label}"), style = MaterialTheme.typography.headlineSmall)
+                Text(state.packageName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 Column(
-                    Modifier.padding(top = 12.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    Modifier.padding(top = 12.dp).heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (!running) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Button(onClick = reportActions.run, enabled = !state.folderBusy, modifier = Modifier.heightIn(min = MinTouch)) {
+                                Text(if (state.result != null || state.error != null) tr("Запустить снова", "Run again") else tr("Запустить диагностику", "Run diagnostics"))
+                            }
+                            if (canStartFolderTest) {
+                                OutlinedButton(onClick = { ask = "start" }, enabled = !state.folderBusy, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Проверить без папки…", "Test without the folder…")) }
+                            }
+                            Text(
+                                tr("Около 15 секунд. Отчёт сохранится в /sdcard/MCleaner/diag; для приложения хранятся последние ${app.mcleaner.domain.DiagReports.KEEP_PER_APP}.", "About 15 seconds. The report goes to /sdcard/MCleaner/diag; the last ${app.mcleaner.domain.DiagReports.KEEP_PER_APP} per app are kept."),
+                                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                     when {
                         running -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             CircularProgressIndicator()
@@ -72,7 +91,10 @@ fun DiagnosticsDialog(
                         state.error != null -> Text(tr("Не удалось: ${state.error}", "Failed: ${state.error}"), color = Palette.Warn)
                         state.result != null -> Findings(state.result)
                     }
-                    if (!running) FolderTestPart(state, tests.firstOrNull { it.packageName == state.packageName }, folderActions)
+                    if (!running) {
+                        ReportsPart(state.reports, reportActions)
+                        FolderTestPart(state, test, folderActions, ask) { ask = it }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onClose, modifier = Modifier.heightIn(min = MinTouch)) { Text(if (running) tr("Отменить", "Cancel") else tr("Закрыть", "Close")) }
@@ -119,6 +141,32 @@ private fun Findings(r: DiagSummary) {
     )
 }
 
+/** The app card's reports: run a new one, read, send to a phone or save a saved one. */
+class ReportActions(
+    val run: () -> Unit,
+    val open: (app.mcleaner.domain.DiagReports.Report) -> Unit,
+    val share: (app.mcleaner.domain.DiagReports.Report) -> Unit,
+    val save: (app.mcleaner.domain.DiagReports.Report) -> Unit,
+)
+
+@Composable
+private fun ReportsPart(reports: List<app.mcleaner.domain.DiagReports.Report>, act: ReportActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Отчёты", "Reports"), style = MaterialTheme.typography.titleSmall)
+        if (reports.isEmpty()) {
+            Text(tr("Отчётов по этому приложению пока нет.", "No reports for this app yet."), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        reports.forEach { r ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(r.time, Modifier.weight(1f))
+                TextButton(onClick = { act.open(r) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Открыть", "Open")) }
+                TextButton(onClick = { act.share(r) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("На телефон", "To phone")) }
+                TextButton(onClick = { act.save(r) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Сохранить…", "Save…")) }
+            }
+        }
+    }
+}
+
 /** What the «Проверка без папки» part can do; all go through [AppsViewModel]. */
 class FolderActions(
     val start: () -> Unit,
@@ -144,8 +192,7 @@ fun ForgetTestDialog(test: FolderTestRecord, onConfirm: () -> Unit, onCancel: ()
 
 /** «Проверка без папки»: rename the app's folder, look how the app behaves, put it back. */
 @Composable
-private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: FolderActions) {
-    var ask by remember { mutableStateOf<String?>(null) }
+private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: FolderActions, ask: String?, setAsk: (String?) -> Unit) {
     var deleting by remember { mutableStateOf<String?>(null) }
     val found = (state.lookup as? FolderTests.Lookup.Found)?.folder
     val hint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -166,8 +213,8 @@ private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: Folde
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { act.restore(test) }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Вернуть папку", "Put the folder back")) }
-                    OutlinedButton(onClick = { ask = "reboot" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить магнитолу", "Restart the head unit")) }
-                    if (test.backup in act.copyMissing) TextButton(onClick = { ask = "forget" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть проверку…", "Forget the test…")) }
+                    OutlinedButton(onClick = { setAsk("reboot") }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить магнитолу", "Restart the head unit")) }
+                    if (test.backup in act.copyMissing) TextButton(onClick = { setAsk("forget") }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть проверку…", "Forget the test…")) }
                 }
             }
             state.lookup == null -> Text(tr("Ищу папку приложения…", "Looking for the app folder…"), fontSize = 14.sp, color = hint)
@@ -184,7 +231,6 @@ private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: Folde
                     ),
                     fontSize = 14.sp, color = hint,
                 )
-                OutlinedButton(onClick = { ask = "start" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Проверить без папки…", "Test without the folder…")) }
             }
         }
         if (state.leftovers.isNotEmpty()) {
@@ -221,7 +267,7 @@ private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: Folde
     }
     when (ask) {
         "start" -> AlertDialog(
-            onDismissRequest = { ask = null },
+            onDismissRequest = { setAsk(null) },
             title = { Text(tr("Проверить без папки?", "Test without the folder?")) },
             text = {
                 Text(
@@ -231,17 +277,17 @@ private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: Folde
                     ),
                 )
             },
-            confirmButton = { Button(onClick = { ask = null; act.start() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Переименовать", "Rename")) } },
-            dismissButton = { TextButton(onClick = { ask = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+            confirmButton = { Button(onClick = { setAsk(null); act.start() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Переименовать", "Rename")) } },
+            dismissButton = { TextButton(onClick = { setAsk(null) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
         )
         "reboot" -> AlertDialog(
-            onDismissRequest = { ask = null },
+            onDismissRequest = { setAsk(null) },
             title = { Text(tr("Перезагрузить магнитолу?", "Restart the head unit?")) },
             text = { Text(tr("Магнитола выключится и включится, как при обычном запуске. MCleaner запомнил проверку — после включения её можно завершить.", "The head unit restarts as on a normal start. MCleaner keeps the test — you can finish it after the restart.")) },
-            confirmButton = { Button(onClick = { ask = null; act.reboot() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить", "Restart")) } },
-            dismissButton = { TextButton(onClick = { ask = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+            confirmButton = { Button(onClick = { setAsk(null); act.reboot() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить", "Restart")) } },
+            dismissButton = { TextButton(onClick = { setAsk(null) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
         )
-        "forget" -> test?.let { t -> ForgetTestDialog(t, onConfirm = { ask = null; act.forget(t) }, onCancel = { ask = null }) }
+        "forget" -> test?.let { t -> ForgetTestDialog(t, onConfirm = { setAsk(null); act.forget(t) }, onCancel = { setAsk(null) }) }
     }
 }
 

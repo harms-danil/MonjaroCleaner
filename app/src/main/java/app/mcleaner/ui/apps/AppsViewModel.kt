@@ -78,6 +78,8 @@ data class DiagState(
     val leftovers: List<String> = emptyList(),
     val folderBusy: Boolean = false,
     val folderMessage: String? = null,
+    /** This app's saved reports, newest first. */
+    val reports: List<app.mcleaner.domain.DiagReports.Report> = emptyList(),
 )
 
 class AppsViewModel(private val c: AppContainer) : ViewModel() {
@@ -86,25 +88,45 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
 
     private var diagJob: kotlinx.coroutines.Job? = null
 
+    /** Opens the app card; nothing runs until «Запустить диагностику». */
     fun diagnose(app: AppInfo) {
         if (_diag.value?.step != null) return
         val pkg = app.packageName
-        _diag.value = DiagState(app.label, step = tr("Начинаю", "Starting"), packageName = pkg)
+        _diag.value = DiagState(app.label, packageName = pkg)
+        viewModelScope.launch { loadFolder(pkg) }
+    }
+
+    /**
+     * Counts diagnosis runs; closing the card counts too. A run that was cancelled while blocked (the code scan does not
+     * check for cancellation) must not touch a card opened after it, even for the same app.
+     */
+    private var diagRun = 0
+
+    /** «Запустить диагностику» in the open card. */
+    fun runDiagnosis() {
+        val d = _diag.value ?: return
+        if (d.step != null || d.folderBusy) return
+        val pkg = d.packageName
+        val run = ++diagRun
+        _diag.value = d.copy(step = tr("Начинаю", "Starting"), result = null, error = null, folderMessage = null)
         diagJob = viewModelScope.launch {
-            _diag.value = try {
-                val r = kotlinx.coroutines.withTimeout(DIAG_TIMEOUT_MS) {
-                    c.diagnostics.run(pkg) { s -> _diag.value = _diag.value?.copy(step = s) }
+            var result: app.mcleaner.domain.DiagSummary? = null
+            var error: String? = null
+            try {
+                result = kotlinx.coroutines.withTimeout(DIAG_TIMEOUT_MS) {
+                    c.diagnostics.run(pkg) { s -> if (diagRun == run) updateDiag(pkg) { it.copy(step = s) } }
                 }
-                DiagState(app.label, result = r, packageName = pkg)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 L.w("Diag", "diagnosis timed out")
-                DiagState(app.label, error = tr("не уложилась в 2 минуты — Shizuku не отвечает?", "took over 2 minutes — is Shizuku responding?"), packageName = pkg)
+                error = tr("не уложилась в 2 минуты — Shizuku не отвечает?", "took over 2 minutes — is Shizuku responding?")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 L.w("Diag", "diagnosis failed", e)
-                DiagState(app.label, error = e.message ?: e.javaClass.simpleName, packageName = pkg)
+                error = e.message ?: e.javaClass.simpleName
             }
+            if (diagRun != run) return@launch
+            updateDiag(pkg) { it.copy(step = null, result = result, error = error) }
             loadFolder(pkg)
             if (diagScreenShown) refreshDiagScreen()
         }
@@ -131,7 +153,8 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
     private suspend fun loadFolder(pkg: String) {
         val lookup = orDefault<app.mcleaner.domain.FolderTests.Lookup>(app.mcleaner.domain.FolderTests.Lookup.Failed) { c.folderTests.find(pkg) }
         val leftovers = orDefault(emptyList<String>()) { c.folderTests.leftovers(pkg) }
-        updateDiag(pkg) { it.copy(lookup = lookup, leftovers = leftovers) }
+        val reports = app.mcleaner.domain.DiagReports.forApp(pkg)
+        updateDiag(pkg) { it.copy(lookup = lookup, leftovers = leftovers, reports = reports) }
     }
 
     private val _copyMissing = MutableStateFlow<Set<String>>(emptySet())
@@ -277,6 +300,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Closes the result, or cancels a run still in progress. */
     fun closeDiag() {
+        diagRun++
         diagJob?.cancel()
         diagJob = null
         _diag.value = null
