@@ -12,6 +12,7 @@ import android.os.Environment
 import android.os.Process
 import android.provider.Settings
 import app.mcleaner.core.model.AppInfo
+import app.mcleaner.core.log.L
 import app.mcleaner.core.parse.DumpsysMeminfoParser
 import app.mcleaner.core.parse.CpuInfoParser
 import app.mcleaner.core.parse.DumpsysStateParsers
@@ -41,7 +42,7 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         }
     }
 
-    /** Last `dumpsys meminfo` result: it takes 4–11 s on the head unit, so it is reused for [PSS_TTL_MS]. */
+    /** Last `dumpsys meminfo` result: it takes 4–11 s on the head unit, so it is reused for [PSS_TTL_MS]. Only whole dumps are kept. */
     private var pssCache: Pair<Long, Map<String, Long>>? = null
     private val pssLock = kotlinx.coroutines.sync.Mutex()
 
@@ -53,8 +54,11 @@ class AppsRepository(private val context: Context, private val privileged: Privi
     private suspend fun pssByPackage(packages: Set<String>): Map<String, Long>? = pssLock.withLock {
         val now = android.os.SystemClock.elapsedRealtime()
         pssCache?.let { (at, map) -> if (now - at < PSS_TTL_MS) return@withLock map }
-        val r = privileged.exec("dumpsys meminfo")
-        if (!r.ok) return@withLock null
+        val r = privileged.exec(DumpsysMeminfoParser.COMMAND)
+        if (!r.ok || !DumpsysMeminfoParser.complete(r.out)) {
+            L.w("Apps", "dumpsys meminfo gave no usable data (${r.out.length} chars): memory figures left blank")
+            return@withLock null
+        }
         DumpsysMeminfoParser.parse(r.out, packages).associate { it.packageName to it.pssKb }.also { pssCache = now to it }
     }
 

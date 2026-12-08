@@ -54,4 +54,15 @@ class DumpsysMeminfoParserTest {
         assertTrue(DumpsysMeminfoParser.parse("foo\nbar").isEmpty())
         assertTrue(DumpsysMeminfoParser.parse("Total PSS by process:\n    xxK: (pid\n").isEmpty())
     }
+
+    @Test
+    fun timedOutDump_isNotComplete() {
+        // What the head unit returned when meminfo ran past dumpsys's own 10 s limit.
+        val timeout = "*** SERVICE 'meminfo' DUMP TIMEOUT (10000ms) EXPIRED ***\n\n\n *** SERVICE 'meminfo' DUMP TIMEOUT (10000ms) EXPIRED ***\n\n"
+        assertTrue(!DumpsysMeminfoParser.complete(timeout))
+        // Cut off midway: the list is partial, so it must not be trusted either.
+        assertTrue(!DumpsysMeminfoParser.complete("Total PSS by process:\n    5,000K: a.b (pid 1)\n*** SERVICE 'meminfo' DUMP TIMEOUT (10000ms) EXPIRED ***\n"))
+        assertTrue(DumpsysMeminfoParser.complete("Total PSS by process:\n    5,000K: a.b (pid 1)\n\nTotal PSS by OOM adjustment:\n"))
+        assertTrue(DumpsysMeminfoParser.COMMAND.startsWith("dumpsys -t "))
+    }
 }

@@ -77,4 +77,10 @@ class StorageLogsTest {
         assertEquals(null, VoldTrimLog.sinceCommand("date: bad format"))
         assertEquals(null, VoldTrimLog.sinceCommand("12-07 14:06:38.000'; touch /x"))
     }
+
+    @Test
+    fun bootVoldLog_isFilteredByVoldPid() {
+        // Reading the whole log took 25–60 s on the head unit; logd filters by pid itself.
+        assertEquals("p=\$(pidof vold) && logcat -d -b main,system --pid=\$p -s vold 2>/dev/null | tail -n 400", VoldTrimLog.BOOT_COMMAND)
+    }
 }

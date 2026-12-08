@@ -90,6 +90,13 @@ sealed interface StartReason {
  * started; `ActivityManager: START … from uid N` says who opened a screen.
  */
 object AutostartLog {
+    /**
+     * «START u0 …» lines come from system_server; logd filters by pid itself. Reading and grepping the whole
+     * system,main log took 45–60 s on the head unit and starved `dumpsys meminfo` of CPU.
+     */
+    const val ACTIVITY_STARTS_COMMAND =
+        "p=\$(pidof system_server) && logcat -d -b system,main --pid=\$p 2>/dev/null | grep 'ActivityManager: START u' | tail -c 190000"
+
     // Every brace and bracket escaped: Android's regex engine (ICU) rejects a bare «}» or «]» the JVM accepts.
     private val procStart = Regex("""am_proc_start: \[\d+,\d+,\d+,([^,]+),([^,]*),([^\]]*)\]""")
     private val activityStart = Regex("""ActivityManager: START u\d+ \{.*?cmp=([^/\s\}]+)/[^\}]*\} from uid (\d+)""")

@@ -167,7 +167,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
     }
 
     private suspend fun voldEvents(): List<TrimEvent> =
-        VoldTrimLog.parse(privileged.exec("logcat -d -s vold 2>/dev/null | tail -n 400").out)
+        VoldTrimLog.parse(privileged.exec(VoldTrimLog.BOOT_COMMAND).out)
 
     suspend fun storageInfo(): StorageInfo = withContext(Dispatchers.IO) {
         val full = privileged.isAvailable

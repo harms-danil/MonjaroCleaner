@@ -102,7 +102,7 @@ class AutostartRepository(
         val list = apps()
         if (!privileged.isAvailable) return Snapshot(list, emptyMap(), logCoversBoot = false)
         val events = privileged.exec("logcat -d -b events -s am_proc_start:I boot_progress_start:I 2>/dev/null | tail -c 190000").out
-        val system = privileged.exec("logcat -d -b system,main 2>/dev/null | grep 'ActivityManager: START u' | tail -c 190000").out
+        val system = privileged.exec(AutostartLog.ACTIVITY_STARTS_COMMAND).out
         val covers = AutostartLog.coversBoot(events)
         val starts = AutostartLog.firstStarts(events)
         val callers = AutostartLog.activityCallers(system)

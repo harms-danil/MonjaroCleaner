@@ -20,6 +20,12 @@ object VoldTrimLog {
         return "logcat -d -t '$t' -s vold 2>/dev/null"
     }
 
+    /**
+     * vold's lines since boot. logd filters by pid itself; with `-s vold` alone it sends the whole log to logcat,
+     * which took 25–60 s on the head unit.
+     */
+    const val BOOT_COMMAND = "p=\$(pidof vold) && logcat -d -b main,system --pid=\$p -s vold 2>/dev/null | tail -n 400"
+
     private val started = Regex("""Starting trim of (\S+)""")
     private val trimmed = Regex("""Trimmed (\d+) bytes on (\S+) in (\d+)ms""")
     private val failed = Regex("""Trim failed on ([^:\s]+): (.+)$""")

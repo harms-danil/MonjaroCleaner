@@ -101,4 +101,13 @@ class AutostartStateTest {
         assertFalse(AutostartPolicy.mayKeepStopped(app().copy(isSystem = true), "app.mcleaner", protected))
         assertFalse(AutostartPolicy.mayKeepStopped(app().copy(packageName = "com.ecarx.radio"), "app.mcleaner", protected))
     }
+
+    @Test
+    fun `activity starts are read only from system_server's own log lines`() {
+        // The whole system,main log took 45–60 s on the head unit and starved dumpsys meminfo.
+        assertEquals(
+            "p=\$(pidof system_server) && logcat -d -b system,main --pid=\$p 2>/dev/null | grep 'ActivityManager: START u' | tail -c 190000",
+            AutostartLog.ACTIVITY_STARTS_COMMAND,
+        )
+    }
 }

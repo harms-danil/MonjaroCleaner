@@ -95,12 +95,13 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
     /**
      * The raw system log on the head unit is flooded by ECARX (AppWatcherService logs twice a second), so a plain
      * tail covers ~2 s. Instead: the events that matter over the last [EVENTS_MINUTES] minutes, and a tail without
-     * the known noise.
+     * the known noise. The events skip the main buffer: ECARX fills it so fast that reading 30 minutes of it ran
+     * past the 60 s shell limit (our own lines are in the journal anyway).
      */
     private fun snapshots(): List<Pair<String, String>> {
         val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date(System.currentTimeMillis() - EVENTS_MINUTES * 60_000L))
         return listOf(
-            "system-events.txt" to "logcat -d -v threadtime -b main,system,crash,events -T '$since' 2>&1 | grep -iE '$EVENTS' | tail -c 190000",
+            "system-events.txt" to "logcat -d -v threadtime -b system,crash,events -T '$since' 2>&1 | grep -iE '$EVENTS' | tail -c 190000",
             "system-tail.txt" to "logcat -d -v threadtime -t 6000 2>&1 | grep -vE '$NOISE' | tail -c 150000",
         )
     }
@@ -119,7 +120,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
         /** Each output stays under the shell service's 200 000-character limit. */
         val SNAPSHOTS = listOf(
             "crashes.txt" to "logcat -d -b crash -v threadtime 2>&1 | tail -c 100000",
-            "meminfo.txt" to "dumpsys meminfo 2>&1 | tail -n 80",
+            "meminfo.txt" to "${app.mcleaner.core.parse.DumpsysMeminfoParser.COMMAND} 2>&1 | tail -n 80",
             "diskstats.txt" to "dumpsys diskstats 2>&1 | head -n 40",
             "running.txt" to "dumpsys activity recents 2>&1 | grep -E 'Recent #|realActivity' | head -n 80",
             "props.txt" to "getprop | grep -E 'ro\\.(build|product|hardware|board|vendor)' | head -n 120",
