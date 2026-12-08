@@ -106,6 +106,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
                 DiagState(app.label, error = e.message ?: e.javaClass.simpleName, packageName = pkg)
             }
             loadFolder(pkg)
+            if (diagScreenShown) refreshDiagScreen()
         }
     }
 
@@ -166,6 +167,7 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
             } else {
                 message(r.message)
             }
+            if (diagScreenShown) refreshDiagScreen()
         }
     }
 
@@ -218,6 +220,53 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
     fun deleteLeftover(path: String) {
         val pkg = _diag.value?.packageName ?: return
         folderAction(pkg, { c.folderTests.deleteNew(pkg, path) })
+    }
+
+    /** From the «Диагностика» screen, where no app dialog is open. */
+    fun deleteLeftoverOf(leftover: app.mcleaner.core.diag.FolderTest.Leftover) =
+        folderAction(leftover.packageName, { c.folderTests.deleteNew(leftover.packageName, leftover.path) })
+
+    private val _allLeftovers = MutableStateFlow<List<app.mcleaner.core.diag.FolderTest.Leftover>>(emptyList())
+
+    /** Moved-aside folders of every app, for the «Диагностика» screen. */
+    val allLeftovers: StateFlow<List<app.mcleaner.core.diag.FolderTest.Leftover>> = _allLeftovers.asStateFlow()
+
+    private val _reports = MutableStateFlow<List<app.mcleaner.domain.DiagReports.Report>>(emptyList())
+
+    /** The newest saved «Диагностика» reports. */
+    val reports: StateFlow<List<app.mcleaner.domain.DiagReports.Report>> = _reports.asStateFlow()
+
+    /** A report opened for reading: the report and its text (null text = could not read). */
+    data class OpenReport(val report: app.mcleaner.domain.DiagReports.Report, val text: String?)
+
+    private val _openReport = MutableStateFlow<OpenReport?>(null)
+    val openReport: StateFlow<OpenReport?> = _openReport.asStateFlow()
+
+    /** The «Диагностика» screen is on display: its lists follow folder actions and new reports. */
+    private var diagScreenShown = false
+
+    fun diagScreenShown(shown: Boolean) {
+        diagScreenShown = shown
+        if (shown) refreshDiagScreen()
+    }
+
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
+    /** The newest refresh wins: an older one still running is dropped, so it cannot bring back stale lists. */
+    fun refreshDiagScreen() {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            _allLeftovers.value = orDefault(emptyList()) { c.folderTests.allLeftovers() }
+            _reports.value = app.mcleaner.domain.DiagReports.list()
+        }
+    }
+
+    fun openReport(report: app.mcleaner.domain.DiagReports.Report) {
+        viewModelScope.launch { _openReport.value = OpenReport(report, app.mcleaner.domain.DiagReports.read(report)) }
+    }
+
+    fun closeReport() {
+        _openReport.value = null
     }
 
     fun rebootUnit() {

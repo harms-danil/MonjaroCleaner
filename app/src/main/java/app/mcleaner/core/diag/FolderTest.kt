@@ -145,6 +145,22 @@ object FolderTest {
     fun parseLeftovers(packageName: String, out: String): List<String> =
         out.lines().map { it.trim() }.filter { isNewFolder(packageName, it) }.distinct().sorted()
 
+    /** A moved-aside folder of some app, for the «Диагностика» screen. */
+    data class Leftover(val packageName: String, val path: String)
+
+    private val packageRegex = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")
+
+    /** Every app's moved-aside folders in the two places a test can make them, one path per line. */
+    fun allLeftoversScript() =
+        STORAGE_CHECK + "for d in /sdcard/*.mcleaner-new-* /sdcard/Android/data/*.mcleaner-new-*; do [ -d \"\$d\" ] && echo \"\$d\"; done; true"
+
+    /** Keeps only lines that [isNewFolder] accepts for the package named in the folder. */
+    fun parseAllLeftovers(out: String): List<Leftover> =
+        out.lines().map { it.trim() }.mapNotNull { path ->
+            val pkg = path.substringAfterLast('/').substringBefore(".mcleaner-new-")
+            if (packageRegex.matches(pkg) && isNewFolder(pkg, path)) Leftover(pkg, path) else null
+        }.distinct().sortedBy { it.path }
+
     fun outcome(out: String): Outcome {
         val last = out.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return Outcome.FAILED
         return Outcome.entries.firstOrNull { it.name == last } ?: Outcome.FAILED

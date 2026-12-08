@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
@@ -56,6 +57,7 @@ import app.mcleaner.ui.update.UpdateDialog
 private enum class Tab(private val ru: String, private val en: String, val icon: ImageVector) {
     OVERVIEW("Обзор", "Overview", Icons.Outlined.Speed),
     APPS("Приложения", "Apps", Icons.Outlined.Apps),
+    DIAGNOSTICS("Диагностика", "Diagnostics", Icons.Outlined.MonitorHeart),
     CLEANUP("Очистка", "Cleanup", Icons.Outlined.CleaningServices),
     MAINTENANCE("Обслуживание", "Maintenance", Icons.Outlined.Build),
     AUTOSTART("Автозапуск", "Autostart", Icons.Outlined.PowerSettingsNew),
@@ -98,6 +100,7 @@ fun MainScreen() {
                 when (Tab.entries[tab]) {
                     Tab.OVERVIEW -> OverviewScreen()
                     Tab.APPS -> AppsScreen()
+                    Tab.DIAGNOSTICS -> app.mcleaner.ui.diagnostics.DiagnosticsScreen()
                     Tab.CLEANUP -> CleanupScreen()
                     Tab.MAINTENANCE -> app.mcleaner.ui.maintenance.MaintenanceScreen()
                     Tab.AUTOSTART -> app.mcleaner.ui.autostart.AutostartScreen()
@@ -118,7 +121,7 @@ private fun SideMenu(selected: Int, onSelect: (Int) -> Unit) {
         Modifier.fillMaxHeight().width(220.dp).padding(start = 12.dp, top = 12.dp, bottom = 12.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
-            // Nine sections: on a 720-pixel screen with system bars they may not all fit.
+            // Ten sections: on a 720-pixel screen with system bars they may not all fit.
             .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

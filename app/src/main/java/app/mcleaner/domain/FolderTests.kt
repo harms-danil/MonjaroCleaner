@@ -67,6 +67,10 @@ class FolderTests(
     suspend fun leftovers(packageName: String): List<String> =
         FolderTest.parseLeftovers(packageName, shell.exec(FolderTest.leftoversScript(packageName)).out)
 
+    /** Moved-aside folders of every app; empty when the shell or storage is not there. */
+    suspend fun allLeftovers(): List<FolderTest.Leftover> =
+        FolderTest.parseAllLeftovers(shell.exec(FolderTest.allLeftoversScript()).out)
+
     /** [ok] = done; [copyMissing] = restore found no copy (the user may then forget the test). */
     data class Result(val ok: Boolean, val message: String, val copyMissing: Boolean = false)
 

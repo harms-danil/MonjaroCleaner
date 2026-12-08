@@ -125,21 +125,7 @@ fun AppsScreen() {
                     SystemScreens.usageAccess(context)
                 }
             }
-            val runningTests by vm.folderTests.collectAsStateWithLifecycle()
-            val missing by vm.copyMissing.collectAsStateWithLifecycle()
-            val measuring by vm.measuring.collectAsStateWithLifecycle()
-            var forgetting by remember { mutableStateOf<app.mcleaner.core.diag.FolderTestRecord?>(null) }
-            runningTests.forEach { t ->
-                val label = ui.apps.firstOrNull { it.packageName == t.packageName }?.label ?: t.packageName
-                FolderTestBanner(
-                    tr("Идёт проверка без папки: $label. Папка ${t.original} переименована.", "Test without the folder: $label. ${t.original} is renamed."),
-                    measuring = measuring == t.backup,
-                    canForget = t.backup in missing,
-                    onRestore = { vm.restoreFolderTest(t) },
-                    onForget = { forgetting = t },
-                )
-            }
-            forgetting?.let { t -> ForgetTestDialog(t, onConfirm = { forgetting = null; vm.forgetFolderTest(t) }, onCancel = { forgetting = null }) }
+            RunningFolderTests(vm) { pkg -> ui.apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Spacer(Modifier.width(52.dp))
                 Header(tr("Приложение", "App"), Modifier.weight(1f))
@@ -241,6 +227,12 @@ fun AppsScreen() {
             onDiagnose = { vm.diagnose(app) },
         )
     }
+    DiagDialogs(vm)
+}
+
+/** The app «Диагностика» dialog and the restore confirmation: on the apps screen and on the «Диагностика» screen. */
+@Composable
+fun DiagDialogs(vm: AppsViewModel) {
     val diag by vm.diag.collectAsStateWithLifecycle()
     val folderTests by vm.folderTests.collectAsStateWithLifecycle()
     val copyMissing by vm.copyMissing.collectAsStateWithLifecycle()
@@ -250,6 +242,25 @@ fun AppsScreen() {
             it, folderTests, vm::closeDiag,
             FolderActions(vm::startFolderTest, vm::restoreFolderTest, vm::forgetFolderTest, vm::deleteLeftover, vm::rebootUnit, copyMissing),
         ) }
+}
+
+/** Running tests with «Вернуть папку» (and «Забыть проверку…» when the copy is gone). */
+@Composable
+fun RunningFolderTests(vm: AppsViewModel, labelOf: (String) -> String) {
+    val runningTests by vm.folderTests.collectAsStateWithLifecycle()
+    val missing by vm.copyMissing.collectAsStateWithLifecycle()
+    val measuring by vm.measuring.collectAsStateWithLifecycle()
+    var forgetting by remember { mutableStateOf<app.mcleaner.core.diag.FolderTestRecord?>(null) }
+    runningTests.forEach { t ->
+        FolderTestBanner(
+            tr("Идёт проверка без папки: ${labelOf(t.packageName)}. Папка ${t.original} переименована.", "Test without the folder: ${labelOf(t.packageName)}. ${t.original} is renamed."),
+            measuring = measuring == t.backup,
+            canForget = t.backup in missing,
+            onRestore = { vm.restoreFolderTest(t) },
+            onForget = { forgetting = t },
+        )
+    }
+    forgetting?.let { t -> ForgetTestDialog(t, onConfirm = { forgetting = null; vm.forgetFolderTest(t) }, onCancel = { forgetting = null }) }
 }
 
 /** A running «Проверка без папки» on the apps screen: put the folder back, or forget a test whose copy is gone. */
