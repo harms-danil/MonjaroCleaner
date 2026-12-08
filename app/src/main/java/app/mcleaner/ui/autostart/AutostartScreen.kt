@@ -72,7 +72,7 @@ fun AutostartScreen() {
     }
     LaunchedEffect(full) { vm.refresh() }
 
-    val shown = AutostartList.visible(ui.apps, ui.reasons, ui.sort, ui.query, ui.showSystem)
+    val shown = AutostartList.visible(ui.apps, ui.reasons, ui.sort, ui.query, ui.showSystem) { vm.canToggle(it) || it.packageName in off }
     // As in «Приложения»: a search is for right now.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.setQuery("") } }
     Box(Modifier.fillMaxSize()) {
@@ -128,6 +128,7 @@ fun AutostartScreen() {
                     FilterChip(ui.sort == AutostartSort.NAME, { vm.setSort(AutostartSort.NAME) }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
                     FilterChip(ui.sort == AutostartSort.STATE, { vm.setSort(AutostartSort.STATE) }, { Text(tr("По состоянию", "By state")) }, Modifier.heightIn(min = 48.dp))
                     FilterChip(ui.sort == AutostartSort.REASON, { vm.setSort(AutostartSort.REASON) }, { Text(tr("Как запустилось", "How it started")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(ui.sort == AutostartSort.TOGGLE, { vm.setSort(AutostartSort.TOGGLE) }, { Text(tr("С тумблером", "With a switch")) }, Modifier.heightIn(min = 48.dp))
                     app.mcleaner.ui.common.SearchField(ui.query, vm::setQuery, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +178,7 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
                     AutostartState.WILL_START -> Badge(tr("запустится при включении", "starts with the unit"), BadgeKind.GOOD)
                     AutostartState.STOPPED -> Badge(tr("остановлено — не запустится", "stopped — will not start"), BadgeKind.INFO)
                     AutostartState.FROZEN -> Badge(tr("заморожено", "frozen"), BadgeKind.INFO)
-                    AutostartState.RECEIVER_OFF -> Badge(tr("автозапуск выключен прошивкой", "autostart off by firmware"), BadgeKind.INFO)
+                    AutostartState.RECEIVER_OFF -> Badge(tr("сигнал включения не ловит", "ignores the boot signal"), BadgeKind.INFO)
                 }
                 if (app.isSystem) Badge(tr("системное", "system"), BadgeKind.WARN)
             }
@@ -187,9 +188,15 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
                 fontSize = 13.sp,
             )
             Text(reasonText(ui.reasons[app.packageName], ui.labels), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            if (vm.isProtected(app)) {
+            if (!toggle) vm.protection(app)?.let { why ->
+                Text(protectionText(why), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+            if (toggle && wanted && app.state == AutostartState.RECEIVER_OFF) {
                 Text(
-                    tr("Нужно машине (спецвозможности, лаунчер или клавиатура) — MCleaner его не останавливает.", "The car needs it (accessibility, launcher or keyboard) — MCleaner does not stop it."),
+                    tr(
+                        "Сигнал о включении сейчас выключен (его выключает само приложение или прошивка), но оно может запуститься от других сигналов — Bluetooth, смены времени, сети. Выключите тумблер, чтобы оно оставалось остановленным.",
+                        "The boot signal is off for now (the app itself or the firmware turned it off), but it can still start on other signals — Bluetooth, time change, network. Turn the switch off to keep it stopped.",
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
                 )
             }
@@ -207,6 +214,21 @@ private fun AppRow(app: AutostartApp, ui: AutostartUi, off: Set<String>, full: B
             }
         }
     }
+}
+
+/** Why there is no switch: Android 9 turns the service off for good when the app is force-stopped. */
+private fun protectionText(why: app.mcleaner.core.policy.ProtectReason): String = when (why) {
+    app.mcleaner.core.policy.ProtectReason.ACCESSIBILITY -> tr(
+        "Без тумблера: у приложения включена служба спецвозможностей — остановка выключила бы её насовсем, пока её не включат вручную.",
+        "No switch: the app has an accessibility service on — stopping the app would turn it off until it is switched on again by hand.",
+    )
+    app.mcleaner.core.policy.ProtectReason.NOTIFICATIONS -> tr(
+        "Без тумблера: у приложения есть доступ к уведомлениям — остановка его бы отключила.",
+        "No switch: the app has notification access — stopping it would cut that off.",
+    )
+    app.mcleaner.core.policy.ProtectReason.WALLPAPER -> tr("Без тумблера: это живые обои на экране.", "No switch: it is the live wallpaper on screen.")
+    app.mcleaner.core.policy.ProtectReason.LAUNCHER -> tr("Без тумблера: это лаунчер (главный экран).", "No switch: it is a launcher (home screen).")
+    app.mcleaner.core.policy.ProtectReason.KEYBOARD -> tr("Без тумблера: это клавиатура.", "No switch: it is the keyboard.")
 }
 
 @Composable

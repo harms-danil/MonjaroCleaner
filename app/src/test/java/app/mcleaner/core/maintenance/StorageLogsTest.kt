@@ -83,4 +83,15 @@ class StorageLogsTest {
         // Reading the whole log took 25–60 s on the head unit; logd filters by pid itself.
         assertEquals("p=\$(pidof vold) && logcat -d -b main,system --pid=\$p -s vold 2>/dev/null | tail -n 400", VoldTrimLog.BOOT_COMMAND)
     }
+
+    @Test
+    fun unsupportedIsRememberedOnlyFromAFinishedTrim() {
+        val started = listOf(TrimEvent.Started("/data"), TrimEvent.Started("/cache"))
+        val bothRefused = started + listOf(TrimEvent.Failed("/data", "Not a typewriter"), TrimEvent.Failed("/cache", "Operation not supported on transport endpoint"))
+        assertEquals(true, VoldTrimLog.finishedUnsupported(bothRefused))
+        // /data still running (or its line rolled out of the log): not proven.
+        assertEquals(false, VoldTrimLog.finishedUnsupported(started + TrimEvent.Failed("/cache", "Operation not supported on transport endpoint")))
+        assertEquals(false, VoldTrimLog.finishedUnsupported(listOf(TrimEvent.Failed("/cache", "Operation not supported on transport endpoint"))))
+        assertEquals(false, VoldTrimLog.finishedUnsupported(started + listOf(TrimEvent.Trimmed("/data", 1, 1), TrimEvent.Failed("/cache", "Not a typewriter"))))
+    }
 }

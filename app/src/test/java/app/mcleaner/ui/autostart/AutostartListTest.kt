@@ -48,4 +48,13 @@ class AutostartListTest {
         assertEquals(listOf("DiPlay"), labels(AutostartSort.NAME, query = "SHIHAB"))
         assertEquals(listOf("Settings"), labels(AutostartSort.NAME, query = "settings", system = true))
     }
+
+    @Test
+    fun `with a switch first, then by name`() {
+        val switchable = setOf("ru.stellar.mspeed", "com.shihab.diplay")
+        assertEquals(
+            listOf("DiPlay", "Mspeed", "Яндекс Навигатор"),
+            AutostartList.visible(apps, reasons, AutostartSort.TOGGLE, "", false) { it.packageName in switchable }.map { it.label },
+        )
+    }
 }

@@ -63,14 +63,17 @@ class SystemStatsRepository(private val context: Context, private val privileged
         return if (r.ok) CpuStatParser.parse(r.out) else null
     }
 
+    @Volatile private var shellTempMissing = false
+
     private suspend fun readTemp(): Int? {
         val direct = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
             ?.mapNotNull { runCatching { File(it, "temp").readText().trim().toLong() }.getOrNull() }
             .orEmpty()
         val values = direct.ifEmpty {
-            if (!privileged.isAvailable) return null
+            // The head unit has no readable zones: asking the shell every 2 s only cost CPU. Asked once per run.
+            if (!privileged.isAvailable || shellTempMissing) return null
             val r = privileged.exec("cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null")
-            r.out.lines().mapNotNull { it.trim().toLongOrNull() }
+            r.out.lines().mapNotNull { it.trim().toLongOrNull() }.also { if (r.ok && it.isEmpty()) shellTempMissing = true }
         }
         return values.map { if (it > 1000) it / 1000 else it }.filter { it in 1..150 }.maxOrNull()?.toInt()
     }

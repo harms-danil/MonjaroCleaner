@@ -4,7 +4,7 @@ import app.mcleaner.core.autostart.AutostartApp
 import app.mcleaner.core.autostart.AutostartState
 import app.mcleaner.core.autostart.StartReason
 
-enum class AutostartSort { NAME, STATE, REASON }
+enum class AutostartSort { NAME, STATE, REASON, TOGGLE }
 
 /** What the «Автозапуск» list shows: system apps only on request, search by name or package, three orders. */
 object AutostartList {
@@ -24,7 +24,15 @@ object AutostartList {
         StartReason.Unknown, null -> 5
     }
 
-    fun visible(apps: List<AutostartApp>, reasons: Map<String, StartReason>, sort: AutostartSort, query: String, showSystem: Boolean): List<AutostartApp> {
+    /** [canToggle]: the row has a switch (for [AutostartSort.TOGGLE]: those first). */
+    fun visible(
+        apps: List<AutostartApp>,
+        reasons: Map<String, StartReason>,
+        sort: AutostartSort,
+        query: String,
+        showSystem: Boolean,
+        canToggle: (AutostartApp) -> Boolean = { false },
+    ): List<AutostartApp> {
         val q = query.trim()
         val byName = compareBy<AutostartApp> { it.label.lowercase() }.thenBy { it.packageName }
         return apps
@@ -35,6 +43,7 @@ object AutostartList {
                     AutostartSort.NAME -> byName
                     AutostartSort.STATE -> compareBy<AutostartApp> { stateRank(it.state) }.then(byName)
                     AutostartSort.REASON -> compareBy<AutostartApp> { reasonRank(reasons[it.packageName]) }.then(byName)
+                    AutostartSort.TOGGLE -> compareBy<AutostartApp> { if (canToggle(it)) 0 else 1 }.then(byName)
                 },
             )
     }

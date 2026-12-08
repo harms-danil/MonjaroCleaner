@@ -51,6 +51,11 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         pssCache = null
     }
 
+    /** Cores present in the unit, including those the kernel has switched off for now. */
+    private val cores: Int by lazy {
+        CpuInfoParser.coreCount(runCatching { java.io.File("/sys/devices/system/cpu/present").readText() }.getOrNull(), Runtime.getRuntime().availableProcessors())
+    }
+
     private suspend fun pssByPackage(packages: Set<String>): Map<String, Long>? = pssLock.withLock {
         val now = android.os.SystemClock.elapsedRealtime()
         pssCache?.let { (at, map) -> if (now - at < PSS_TTL_MS) return@withLock map }
@@ -100,7 +105,7 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         }
         val cpu: Map<String, Double>? = if (privileged.isAvailable) {
             val r = privileged.exec("dumpsys cpuinfo")
-            if (r.ok) CpuInfoParser.perPackage(r.out, packages) else null
+            if (r.ok) CpuInfoParser.perPackage(r.out, packages, cores) else null
         } else {
             null
         }
@@ -166,6 +171,17 @@ class AppsRepository(private val context: Context, private val privileged: Privi
             addAll(DumpsysStateParsers.visiblePackages(activities.out))
         }
         return BusyProbe(packages, known)
+    }
+
+    /** [carUsabilityPackages] plus the keyboard, each with the reason shown in «Автозапуск». */
+    suspend fun carProtection(): Map<String, app.mcleaner.core.policy.ProtectReason> = withContext(Dispatchers.IO) {
+        ProtectedPackages.reasons(
+            accessibility = ProtectedPackages.fromComponentList(secureSetting(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)),
+            notifications = ProtectedPackages.fromComponentList(secureSetting(ENABLED_NOTIFICATION_LISTENERS)),
+            wallpaper = runCatching { WallpaperManager.getInstance(context).wallpaperInfo?.packageName }.getOrNull(),
+            launchers = homePackages(),
+            keyboard = imePackage(),
+        )
     }
 
     /**

@@ -40,6 +40,15 @@ object VoldTrimLog {
         return results.isNotEmpty() && results.all { it is TrimEvent.Failed && unsupported(it) }
     }
 
+    /**
+     * A finished trim proved the storage takes no TRIM: every started partition reported back, all refused it.
+     * Results still missing (trim running, timed out, log rolled over) prove nothing.
+     */
+    fun finishedUnsupported(events: List<TrimEvent>): Boolean {
+        val starts = events.count { it is TrimEvent.Started }
+        return starts > 0 && events.size - starts >= starts && noneSupported(events)
+    }
+
     /** `logcat -d -s vold` output → trim events in order. */
     fun parse(out: String): List<TrimEvent> = out.lineSequence().mapNotNull { line ->
         trimmed.find(line)?.let { TrimEvent.Trimmed(it.groupValues[2], it.groupValues[1].toLong(), it.groupValues[3].toLong()) }

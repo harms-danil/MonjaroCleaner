@@ -235,6 +235,9 @@ class AppContainer(context: Context) {
     /** Apps the car depends on: never kept stopped or restricted, whatever a settings file lists. */
     suspend fun carProtectedPackages(): Set<String> = apps.carUsabilityPackages() + apps.freezeProtectedPackages()
 
+    /** The same apps as [carProtectedPackages], each with why. */
+    suspend fun carProtection(): Map<String, app.mcleaner.core.policy.ProtectReason> = apps.carProtection()
+
     /** «Без фона» may be applied to [pkg]: the same rule as the Maintenance screen. */
     suspend fun backgroundRestrictable(): (String) -> Boolean {
         val installed = apps.installedApps().associateBy { it.packageName }

@@ -74,6 +74,29 @@ class Maintenance(private val context: Context, private val privileged: Privileg
     private val _trim = MutableStateFlow<TrimProgress?>(null)
     val trim: StateFlow<TrimProgress?> = _trim.asStateFlow()
 
+    private val prefs = context.getSharedPreferences("maintenance", Context.MODE_PRIVATE)
+    private val _trimUnsupported = MutableStateFlow(prefs.getBoolean(KEY_TRIM_UNSUPPORTED, false))
+
+    /** Every partition answered «not supported»: the trim is hidden and skipped until checked again. */
+    val trimUnsupported: StateFlow<Boolean> = _trimUnsupported.asStateFlow()
+
+    /** Only from a trim MCleaner ran and followed to the end, never from a partial log. */
+    private fun noteTrim(p: TrimProgress) {
+        if (!p.running && !p.timedOut && !_trimUnsupported.value && VoldTrimLog.finishedUnsupported(p.events)) setTrimUnsupported(true)
+    }
+
+    private fun setTrimUnsupported(on: Boolean) {
+        prefs.edit().putBoolean(KEY_TRIM_UNSUPPORTED, on).apply()
+        _trimUnsupported.value = on
+        L.i("Maintenance", "storage trim unsupported: $on")
+    }
+
+    /** «Проверить снова» (e.g. after a firmware update): forget the answer and trim once more. */
+    suspend fun recheckTrim(): TrimProgress {
+        setTrimUnsupported(false)
+        return trimStorage()
+    }
+
     private val historyFile get() = File(context.filesDir, "speed-history.json")
 
     /** Package → dexopt status; empty without Shizuku. */
@@ -126,6 +149,14 @@ class Maintenance(private val context: Context, private val privileged: Privileg
      * or «Trim failed on …». Follows those lines for up to [TRIM_WAIT_MS].
      */
     suspend fun trimStorage(): TrimProgress {
+        if (_trimUnsupported.value) {
+            L.i("Maintenance", "fstrim skipped: the storage does not support it")
+            return TrimProgress(false, emptyList())
+        }
+        return followTrim().also(::noteTrim)
+    }
+
+    private suspend fun followTrim(): TrimProgress {
         // Read vold's lines from now on (device clock); without a usable time, fall back to counting lines.
         val since = VoldTrimLog.sinceCommand(privileged.exec("date +'%m-%d %H:%M:%S.000'").out)
         val baseline = if (since == null) voldEvents().size else 0
@@ -226,6 +257,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         const val TEST_MB = 256
         const val COMPILE_TIMEOUT_MS = 10 * 60_000L
         const val TRIM_WAIT_MS = 180_000L
+        private const val KEY_TRIM_UNSUPPORTED = "trim_unsupported"
 
         /** Read speed above this is the page cache, not the storage. */
         const val CACHED_READ_MBPS = 1000.0

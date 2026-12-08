@@ -50,6 +50,7 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
     val ui: StateFlow<MaintenanceUi> = _ui.asStateFlow()
     val compile = c.maintenance.compile
     val trim = c.maintenance.trim
+    val trimUnsupported = c.maintenance.trimUnsupported
     val shizuku = c.shizuku.state
     val settings = c.settings.settings
 
@@ -139,6 +140,11 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
     private fun compileMessage(r: CompileReport): String {
         val ok = r.outcomes.count { it.ok }
         return tr("Скомпилировано $ok из ${r.outcomes.size}", "Compiled $ok of ${r.outcomes.size}")
+    }
+
+    fun recheckTrim() = runJob {
+        val p = c.maintenance.recheckTrim()
+        if (p.events.isEmpty() && !p.timedOut) tr("Не удалось запустить обслуживание накопителя", "Could not start the storage trim") else null
     }
 
     fun trim() = runJob {

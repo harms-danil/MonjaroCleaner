@@ -38,4 +38,20 @@ class CpuInfoParserTest {
         """.trimIndent()
         assertEquals(mapOf("com.example.game" to 12.0, "com.example.old" to 3.0), CpuInfoParser.perPackage(marked, setOf("com.example.game", "com.example.old")))
     }
+
+    @Test
+    fun `per-core percent is turned into a share of the whole processor`() {
+        // dumpsys counts 100% per core: on the 8-core head unit the list summed to far more than 100.
+        val pct = CpuInfoParser.perPackage(out, setOf("ru.yandex.yandexnavi", "android"), cores = 8)
+        assertEquals(mapOf("ru.yandex.yandexnavi" to 1.9, "android" to 0.2), pct)
+    }
+
+    @Test
+    fun `core count from the kernel's cpu range list`() {
+        assertEquals(8, CpuInfoParser.coreCount("0-7\n", fallback = 2))
+        assertEquals(5, CpuInfoParser.coreCount("0-3,6", fallback = 2))
+        assertEquals(1, CpuInfoParser.coreCount("0", fallback = 2))
+        assertEquals(2, CpuInfoParser.coreCount(null, fallback = 2))
+        assertEquals(2, CpuInfoParser.coreCount("garbage", fallback = 2))
+    }
 }

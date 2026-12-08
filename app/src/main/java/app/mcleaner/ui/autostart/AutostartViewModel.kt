@@ -32,7 +32,7 @@ data class AutostartUi(
     /** Earlier boots, newest first (the current one excluded). */
     val history: List<app.mcleaner.core.autostart.BootRecord> = emptyList(),
     /** Accessibility services, notification listeners, launchers, keyboard: the car needs them, never kept stopped. */
-    val protected: Set<String> = emptySet(),
+    val protected: Map<String, app.mcleaner.core.policy.ProtectReason> = emptyMap(),
     /** Just allowed again: offer «Открыть» so it starts with the next boot. */
     val allowed: AutostartApp? = null,
 )
@@ -70,7 +70,7 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
             val stored = if (snap.logCoversBoot) c.autostart.recordBoot(snap) else app.mcleaner.core.autostart.AutostartHistory.forBoot(c.autostart.history(), boot)
             val useStored = !snap.logCoversBoot && stored != null && stored.coversBoot
             val history = c.autostart.history().filter { it.boot != boot }
-            val protected = c.carProtectedPackages()
+            val protected = c.carProtection()
             // Read after the last suspension: sort, search and the system toggle changed meanwhile are kept.
             _ui.value = _ui.value.copy(
                 loading = false,
@@ -98,10 +98,11 @@ class AutostartViewModel(private val c: AppContainer) : ViewModel() {
         _ui.value = _ui.value.copy(showSystem = on)
     }
 
-    fun canToggle(app: AutostartApp) = AutostartPolicy.mayKeepStopped(app, selfPackage, _ui.value.protected)
+    fun canToggle(app: AutostartApp) = AutostartPolicy.mayKeepStopped(app, selfPackage, _ui.value.protected.keys)
 
     /** A user app MCleaner leaves running because the car needs it (accessibility, launcher, keyboard). */
-    fun isProtected(app: AutostartApp) = AutostartPolicy.canToggle(app, selfPackage) && app.packageName in _ui.value.protected
+    fun protection(app: AutostartApp): app.mcleaner.core.policy.ProtectReason? =
+        _ui.value.protected[app.packageName]?.takeIf { AutostartPolicy.canToggle(app, selfPackage) }
 
     /** Off: keep the app stopped (now, and again after each start of the unit). On: forget it; opening it re-arms. */
     fun setAutostart(app: AutostartApp, on: Boolean) {

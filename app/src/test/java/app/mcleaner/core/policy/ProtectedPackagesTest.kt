@@ -52,4 +52,26 @@ class ProtectedPackagesTest {
         assertEquals(setOf("ru.paused", "ru.stopped"), ProtectedPackages.mediaSessionPackages(text))
         assertEquals(emptySet<String>(), ProtectedPackages.mediaSessionPackages(""))
     }
+
+    @Test
+    fun `each protected app gets the one reason shown to the user`() {
+        val r = ProtectedPackages.reasons(
+            accessibility = setOf("dezz.gnssshare.client", "plus.monjaro"),
+            notifications = setOf("plus.monjaro", "ru.yandex.music"),
+            wallpaper = "com.example.wall",
+            launchers = setOf("ecarx.launcher3"),
+            keyboard = "com.android.inputmethod.latin",
+        )
+        assertEquals(
+            mapOf(
+                "dezz.gnssshare.client" to ProtectReason.ACCESSIBILITY,
+                "plus.monjaro" to ProtectReason.ACCESSIBILITY,
+                "ru.yandex.music" to ProtectReason.NOTIFICATIONS,
+                "com.example.wall" to ProtectReason.WALLPAPER,
+                "ecarx.launcher3" to ProtectReason.LAUNCHER,
+                "com.android.inputmethod.latin" to ProtectReason.KEYBOARD,
+            ),
+            r,
+        )
+    }
 }
