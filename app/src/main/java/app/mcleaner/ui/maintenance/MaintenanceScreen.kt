@@ -46,7 +46,9 @@ import app.mcleaner.core.maintenance.Dexopt
 import app.mcleaner.core.maintenance.ReserveState
 import app.mcleaner.privileged.ShizukuState
 import app.mcleaner.ui.common.Formatters
+import app.mcleaner.ui.common.InfoPart
 import app.mcleaner.ui.common.MinTouch
+import app.mcleaner.ui.common.TitleWithInfo
 import app.mcleaner.ui.common.containerViewModel
 import app.mcleaner.ui.theme.Palette
 
@@ -75,11 +77,11 @@ fun MaintenanceScreen() {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(tr("Обслуживание", "Maintenance"), style = MaterialTheme.typography.titleMedium)
+                        TitleWithInfo(tr("Обслуживание", "Maintenance"), tr("Что делает «Обслужить сейчас»", "What «Run now» does"), maintenanceInfo())
                         Text(
                             tr(
-                                "Android делает это сам только когда устройство простаивает на зарядке — магнитола так почти не бывает. Лучше запускать на стоянке: несколько минут процессор будет загружен.",
-                                "Android does this on its own only when the device is idle and charging — a head unit almost never is. Best run while parked: the CPU is busy for a few minutes.",
+                                "Лучше запускать на стоянке: несколько минут процессор будет загружен.",
+                                "Best run while parked: the CPU is busy for a few minutes.",
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -185,7 +187,7 @@ fun MaintenanceScreen() {
 
 @Composable
 private fun CompileBlock(ui: MaintenanceUi, full: Boolean, running: Boolean, vm: MaintenanceViewModel) {
-    Text(tr("Ускорение приложений", "App compilation"), style = MaterialTheme.typography.titleMedium)
+    TitleWithInfo(tr("Ускорение приложений", "App compilation"), tr("Что такое компиляция", "What compiling is"), compileInfo())
     Text(
         if (ui.loading && ui.plan.isEmpty()) tr("Проверяю…", "Checking…")
         else tr(
@@ -195,8 +197,8 @@ private fun CompileBlock(ui: MaintenanceUi, full: Boolean, running: Boolean, vm:
     )
     Text(
         tr(
-            "Белый список и лаунчер — полностью (навигатор, музыка, рабочий стол открываются и работают быстрее), остальные свои приложения — по профилю использования. Займёт десятки МБ на приложение. Снимите галочку, чтобы пропустить приложение.",
-            "Whitelist and launcher fully (navigator, music, home screen start and run faster), other user apps by usage profile. Takes tens of MB per app. Untick an app to skip it.",
+            "Приложения будут быстрее открываться и меньше подтормаживать. Память и фоновую нагрузку это не меняет.",
+            "Apps open faster and stutter less. Memory and background load do not change.",
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -237,6 +239,61 @@ private fun CompileBlock(ui: MaintenanceUi, full: Boolean, running: Boolean, vm:
         }
     }
 }
+
+private fun maintenanceInfo() = listOf(
+    InfoPart(
+        null,
+        tr(
+            "Компилирует отмеченные ниже приложения, затем просит накопитель убрать удалённые данные (TRIM), если прошивка это умеет.",
+            "Compiles the apps ticked below, then asks the storage to clean up deleted data (TRIM) if the firmware supports it.",
+        ),
+    ),
+    InfoPart(
+        tr("Зачем вручную", "Why by hand"),
+        tr(
+            "Android компилирует приложения сам, но только когда устройство простаивает на зарядке. Магнитола так почти не бывает, поэтому сама она компиляцию обычно не проходит.",
+            "Android compiles apps on its own, but only when the device sits idle and charging. A head unit almost never does, so it usually never gets compiled.",
+        ),
+    ),
+)
+
+private fun compileInfo() = listOf(
+    InfoPart(
+        tr("Что это", "What it is"),
+        tr(
+            "Приложение хранится в виде промежуточного кода. Пока оно не скомпилировано, Android переводит этот код в команды процессора прямо во время работы — при каждом запуске заново. Компиляция делает это один раз заранее и сохраняет результат на накопитель.",
+            "An app is stored as intermediate code. Until it is compiled, Android translates that code into CPU instructions while the app runs — again on every start. Compiling does it once in advance and saves the result to storage.",
+        ),
+    ),
+    InfoPart(
+        tr("Что даёт", "What you get"),
+        tr(
+            "Быстрее холодный запуск (когда приложение открывается с нуля), плавнее прокрутка и первые минуты работы, чуть меньше нагрузка на процессор, пока приложение открыто. Свободной памяти больше не станет, фоновая нагрузка не изменится.",
+            "Faster cold start (when the app opens from scratch), smoother scrolling and first minutes of use, slightly less CPU while the app is open. Free memory does not grow and background load does not change.",
+        ),
+    ),
+    InfoPart(
+        tr("Насколько", "How much"),
+        tr(
+            "Зависит от того, что было. «Не скомпилировано» или «облегчённо» → «полностью»: запуск быстрее, ориентир — до 30 %, у тяжёлых приложений (навигатор) заметнее всего. До «по профилю» — тоже быстрее, но чуть меньше. «По профилю» → «полностью»: выигрыш небольшой — по профилю уже скомпилировано всё, чем вы пользуетесь.",
+            "Depends on the starting point. «Not compiled» or «light» → «fully»: start-up is faster, roughly up to 30 %, most noticeable for heavy apps (navigator). To «by profile» — also faster, a bit less. «By profile» → «fully»: a small gain — the profile already covers what you use.",
+        ),
+    ),
+    InfoPart(
+        tr("Состояния", "States"),
+        tr(
+            "Полностью — скомпилировано всё приложение. По профилю — только то, чем вы пользуетесь (так делает сам Android). Облегчённо — только проверено и чуть ускорено. Не скомпилировано — всё переводится на ходу.",
+            "Fully — the whole app is compiled. By profile — only the parts you use (what Android does itself). Light — only verified and slightly sped up. Not compiled — everything is translated on the fly.",
+        ),
+    ),
+    InfoPart(
+        tr("Что выбрано и цена", "What is chosen and the cost"),
+        tr(
+            "Белый список и лаунчер — полностью, остальные свои приложения — по профилю. Цена: десятки МБ на накопителе на приложение и несколько минут работы процессора. После обновления приложения Android сбрасывает его до «облегчённо» — поэтому есть запуск раз в неделю. Снимите галочку, чтобы пропустить приложение.",
+            "Whitelist and launcher fully, other user apps by profile. Cost: tens of MB of storage per app and a few minutes of CPU. An app update resets it to «light» — hence the weekly run. Untick an app to skip it.",
+        ),
+    ),
+)
 
 /** Dexopt status in plain words. */
 private fun statusName(s: String?): String = when {
