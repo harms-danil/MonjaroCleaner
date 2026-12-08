@@ -20,8 +20,20 @@ class UiPrefs(context: Context) {
 
     val language: Language get() = Lang.current
 
+    /** For the settings backup: rewritten when the language changes. */
+    private val _languageFlow: MutableStateFlow<Language>
+    val languageFlow: StateFlow<Language>
+
     init {
         Lang.current = read(KEY_LANG, Language.RU)
+        _languageFlow = MutableStateFlow(Lang.current)
+        languageFlow = _languageFlow.asStateFlow()
+    }
+
+    /** From a backup or an import; unknown names are ignored. Returns true if the language changed. */
+    fun applyBackup(language: String?, theme: String?): Boolean {
+        theme?.let { t -> ThemeMode.entries.firstOrNull { it.name == t }?.let(::setTheme) }
+        return language?.let { l -> Language.entries.firstOrNull { it.name == l }?.let(::setLanguage) } ?: false
     }
 
     fun setTheme(mode: ThemeMode) {
@@ -34,6 +46,7 @@ class UiPrefs(context: Context) {
         if (lang == Lang.current) return false
         prefs.edit().putString(KEY_LANG, lang.name).apply()
         Lang.current = lang
+        _languageFlow.value = lang
         return true
     }
 

@@ -63,6 +63,9 @@ class AppContainer(context: Context) {
     }
 
     val diagnostics by lazy { app.mcleaner.domain.AppDiagnostics(appContext, shizuku) }
+    val folderTests by lazy {
+        app.mcleaner.domain.FolderTests(shizuku, { settings.current().folderTests }, settings::addFolderTest, settings::removeFolderTest)
+    }
     val logExporter by lazy { app.mcleaner.domain.LogExporter(this, (appContext as MCleanerApp).logSink) }
 
     /** Journal: state changes of Shizuku, updates and settings, as they happen. */
@@ -200,11 +203,19 @@ class AppContainer(context: Context) {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (!settings.isInitialized()) {
                 val read = folder.readBackup() ?: return@withContext
-                settings.initialize(read.getOrNull())
+                val backup = read.getOrNull()
+                // Language and theme only when this call really restored the backup (not a second, late caller).
+                if (settings.initialize(backup) && backup != null) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { ui.applyBackup(backup.language, backup.theme) }
+                }
             }
-            folder.writeBackup { settings.current().toBackup() }
+            folder.writeBackup { backupSnapshot(settings.current()) }
         }
     }
+
+    /** What goes into settings.json: the settings plus language and theme (kept apart, in [ui]). */
+    fun backupSnapshot(s: app.mcleaner.data.Settings) =
+        s.toBackup().copy(language = ui.languageFlow.value.name, theme = ui.theme.value.name)
 
     val freezeManager = FreezeManager(
         privileged = shizuku,

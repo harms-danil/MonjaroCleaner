@@ -13,6 +13,7 @@ import app.mcleaner.ui.MainScreen
 import app.mcleaner.ui.theme.MCleanerTheme
 import app.mcleaner.ui.theme.isDarkTheme
 import app.mcleaner.ui.theme.windowColor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -24,6 +25,12 @@ class MainActivity : ComponentActivity() {
             if (container.settings.current().shizukuAutostart) app.mcleaner.auto.ShizukuAutostartWorker.enqueue(this@MainActivity)
         }
         // Once per launch (not on rotation or language change): silent, retries while offline.
+        // Any language change (the setting, an import, a restored backup) redraws every screen in the new language.
+        val language = container.ui.languageFlow.value
+        lifecycleScope.launch {
+            container.ui.languageFlow.first { it != language }
+            recreate()
+        }
         if (savedInstanceState == null) container.updates.autoCheck()
         setContent {
             val mode by container.ui.theme.collectAsStateWithLifecycle()

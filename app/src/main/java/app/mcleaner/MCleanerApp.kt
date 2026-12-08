@@ -49,7 +49,8 @@ class MCleanerApp : Application() {
         val c = container
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { c.syncSettingsBackup() }
-            c.settings.settings.map { it.toBackup() }.distinctUntilChanged().drop(1).collect {
+            kotlinx.coroutines.flow.combine(c.settings.settings, c.ui.theme, c.ui.languageFlow) { s, _, _ -> c.backupSnapshot(s) }
+                .distinctUntilChanged().drop(1).collect {
                 // Not the collected value: syncSettingsBackup snapshots the settings under the write lock,
                 // so overlapping writers cannot put an older state over a newer one.
                 runCatching { c.syncSettingsBackup() }

@@ -54,4 +54,10 @@ class AppCacheFilterTest {
         assertFalse(AppCacheFilter.protectedOwner("/sdcard/Android/data/com.example.game/files/a.log", whitelist))
         assertFalse(AppCacheFilter.protectedOwner("/sdcard/Download/a.log", whitelist))
     }
+
+    @Test
+    fun `cache inside a folder-test copy is never an app cache`() {
+        org.junit.Assert.assertFalse(AppCacheFilter.allowed("/sdcard/Android/data/com.x.mcleaner-bak-20261208-214000/cache", emptySet()))
+        org.junit.Assert.assertFalse(AppCacheFilter.allowed("/sdcard/Android/data/com.x.mcleaner-new-20261208-214000/cache", emptySet()))
+    }
 }

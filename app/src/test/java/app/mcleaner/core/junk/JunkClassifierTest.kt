@@ -87,4 +87,13 @@ class JunkClassifierTest {
         assertEquals(JunkCategory.EMPTY_DIRS, JunkClassifier.classify("/storage/emulated/0/old/Music", isDirectory = true, isEmptyDir = true))
         assertEquals(JunkCategory.EMPTY_DIRS, JunkClassifier.classify("/storage/emulated/0/emptydir", isDirectory = true, isEmptyDir = true, topLevel = true))
     }
+
+    @Test
+    fun `folders of a folder test are never junk`() {
+        val c = JunkClassifier
+        assertNull(c.classify("/sdcard/Android/data/ru.yandex.yandexnavi.mcleaner-bak-20261208-214000/logs/a.log", false, false))
+        assertNull(c.classify("/sdcard/com.x.mcleaner-new-20261208-214000/cache.tmp", false, false))
+        assertNull(c.classify("/sdcard/com.x.mcleaner-bak-20261208-214000/empty", true, true))
+        assertNull(c.classify("/sdcard/com.x.mcleaner-bak-20261208-214000", true, true, topLevel = true))
+    }
 }

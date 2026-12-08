@@ -9,7 +9,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import app.mcleaner.core.diag.FolderTestRecord
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,12 +32,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.domain.DiagSummary
+import app.mcleaner.domain.FolderTests
 import app.mcleaner.ui.common.MinTouch
 import app.mcleaner.ui.theme.Palette
 
 /** Result of «Диагностика»: the findings in short; the full report is in the file. */
 @Composable
-fun DiagnosticsDialog(state: DiagState, onClose: () -> Unit) {
+fun DiagnosticsDialog(
+    state: DiagState,
+    tests: List<FolderTestRecord>,
+    onClose: () -> Unit,
+    folderActions: FolderActions,
+) {
     val running = state.step != null
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = !running)) {
         Surface(
@@ -58,6 +72,7 @@ fun DiagnosticsDialog(state: DiagState, onClose: () -> Unit) {
                         state.error != null -> Text(tr("Не удалось: ${state.error}", "Failed: ${state.error}"), color = Palette.Warn)
                         state.result != null -> Findings(state.result)
                     }
+                    if (!running) FolderTestPart(state, tests.firstOrNull { it.packageName == state.packageName }, folderActions)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onClose, modifier = Modifier.heightIn(min = MinTouch)) { Text(if (running) tr("Отменить", "Cancel") else tr("Закрыть", "Close")) }
@@ -102,6 +117,132 @@ private fun Findings(r: DiagSummary) {
         r.file?.let { tr("Полный отчёт: $it", "Full report: $it") } ?: tr("Отчёт не сохранён: нет доступа к памяти", "Report not saved: no storage access"),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** What the «Проверка без папки» part can do; all go through [AppsViewModel]. */
+class FolderActions(
+    val start: () -> Unit,
+    val restore: (FolderTestRecord) -> Unit,
+    val forget: (FolderTestRecord) -> Unit,
+    val deleteLeftover: (String) -> Unit,
+    val reboot: () -> Unit,
+    /** Backups whose last restore found no copy. */
+    val copyMissing: Set<String> = emptySet(),
+)
+
+/** Asked before «Забыть проверку»: from the dialog and from the banner on the apps screen. */
+@Composable
+fun ForgetTestDialog(test: FolderTestRecord, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(tr("Забыть проверку?", "Forget the test?")) },
+        text = { Text(tr("Копии ${test.backup} нет на месте. MCleaner перестанет напоминать о проверке; на диске ничего не меняется.", "The copy ${test.backup} is not there. MCleaner stops reminding about the test; nothing on disk changes.")) },
+        confirmButton = { Button(onClick = onConfirm, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть", "Forget")) } },
+        dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+    )
+}
+
+/** «Проверка без папки»: rename the app's folder, look how the app behaves, put it back. */
+@Composable
+private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: FolderActions) {
+    var ask by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val found = (state.lookup as? FolderTests.Lookup.Found)?.folder
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    val free = !state.folderBusy
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("Проверка без папки", "Test without the folder"), style = MaterialTheme.typography.titleSmall)
+        if (state.folderBusy) Text(tr("Выполняю…", "Working…"), fontSize = 14.sp, color = hint)
+        state.folderMessage?.let { Text(it, fontSize = 14.sp) }
+        when {
+            test != null -> {
+                val time = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(test.startedAt))
+                Text(
+                    tr(
+                        "Идёт с $time. Папка ${test.original} сейчас называется ${test.backup}. Перезагрузите магнитолу и проверьте приложение и кнопки на руле, затем верните папку.",
+                        "Running since $time. The folder ${test.original} is now ${test.backup}. Restart the head unit, check the app and the steering-wheel buttons, then put the folder back.",
+                    ),
+                    fontSize = 14.sp, color = hint,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { act.restore(test) }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Вернуть папку", "Put the folder back")) }
+                    OutlinedButton(onClick = { ask = "reboot" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить магнитолу", "Restart the head unit")) }
+                    if (test.backup in act.copyMissing) TextButton(onClick = { ask = "forget" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть проверку…", "Forget the test…")) }
+                }
+            }
+            state.lookup == null -> Text(tr("Ищу папку приложения…", "Looking for the app folder…"), fontSize = 14.sp, color = hint)
+            state.lookup is FolderTests.Lookup.Failed -> Text(tr("Не удалось проверить папку приложения: Shizuku не ответил.", "Could not check the app folder: Shizuku did not answer."), fontSize = 14.sp, color = Palette.Warn)
+            found == null -> Text(
+                tr("У приложения нет своей папки в общей памяти (/sdcard/${state.packageName} или Android/data) — проверять нечего.", "The app has no folder of its own on shared storage (/sdcard/${state.packageName} or Android/data) — nothing to test."),
+                fontSize = 14.sp, color = hint,
+            )
+            else -> {
+                Text(
+                    tr(
+                        "${found.path}: ${found.files} файлов, ${found.sizeKb} КБ. Папка будет переименована (не удалена), приложение не останавливается. Вернуть можно в любой момент здесь или в «Приложениях».",
+                        "${found.path}: ${found.files} files, ${found.sizeKb} KB. The folder is renamed (not deleted), the app is not stopped. Put it back any time here or in Apps.",
+                    ),
+                    fontSize = 14.sp, color = hint,
+                )
+                OutlinedButton(onClick = { ask = "start" }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Проверить без папки…", "Test without the folder…")) }
+            }
+        }
+        if (state.leftovers.isNotEmpty()) {
+            Text(
+                tr(
+                    "Папки, которые приложение создало, пока исходной не было, — MCleaner отодвинул их при возврате. Исходная папка и копия …mcleaner-bak-… сюда не попадают.",
+                    "Folders the app created while the original was away — MCleaner moved them aside on restore. The original folder and the …mcleaner-bak-… copy are never listed here.",
+                ),
+                fontSize = 14.sp, color = hint,
+            )
+            state.leftovers.forEach { path ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(path, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { deleting = path }, enabled = free, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Удалить…", "Delete…")) }
+                }
+            }
+        }
+    }
+    deleting?.let { path ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(tr("Удалить новую папку?", "Delete the new folder?")) },
+            text = {
+                Text(
+                    tr(
+                        "$path будет удалена насовсем. Это папка, которую приложение создало, пока исходной не было; исходная папка и её копии не затрагиваются.",
+                        "$path will be deleted for good. It is the folder the app created while the original was away; the original folder and its copies are not touched.",
+                    ),
+                )
+            },
+            confirmButton = { Button(onClick = { deleting = null; act.deleteLeftover(path) }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Удалить", "Delete")) } },
+            dismissButton = { TextButton(onClick = { deleting = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+        )
+    }
+    when (ask) {
+        "start" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text(tr("Проверить без папки?", "Test without the folder?")) },
+            text = {
+                Text(
+                    tr(
+                        "Папка ${found?.path} будет переименована. Если приложение создаст новую, при возврате она не перезапишет исходную: новая сохранится рядом под именем …mcleaner-new-…, её можно будет удалить здесь же.\n\nДальше: перезагрузите магнитолу и проверьте, как работает приложение.",
+                        "The folder ${found?.path} will be renamed. If the app creates a new one, it will not overwrite the original on restore: the new one is kept next to it as …mcleaner-new-…, and can be deleted here.\n\nThen restart the head unit and check how the app works.",
+                    ),
+                )
+            },
+            confirmButton = { Button(onClick = { ask = null; act.start() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Переименовать", "Rename")) } },
+            dismissButton = { TextButton(onClick = { ask = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+        )
+        "reboot" -> AlertDialog(
+            onDismissRequest = { ask = null },
+            title = { Text(tr("Перезагрузить магнитолу?", "Restart the head unit?")) },
+            text = { Text(tr("Магнитола выключится и включится, как при обычном запуске. MCleaner запомнил проверку — после включения её можно завершить.", "The head unit restarts as on a normal start. MCleaner keeps the test — you can finish it after the restart.")) },
+            confirmButton = { Button(onClick = { ask = null; act.reboot() }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Перезагрузить", "Restart")) } },
+            dismissButton = { TextButton(onClick = { ask = null }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+        )
+        "forget" -> test?.let { t -> ForgetTestDialog(t, onConfirm = { ask = null; act.forget(t) }, onCancel = { ask = null }) }
+    }
 }
 
 @Composable

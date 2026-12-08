@@ -32,6 +32,8 @@ object JunkClassifier {
         if ("/Android/obb/" in "$p/") return null
         // MCleaner's own kept versions and data.
         if ("/MCleaner/" in "$p/" || "/Android/data/app.mcleaner/" in "$p/") return null
+        // «Проверка без папки»: an app's renamed original and the folder it recreated meanwhile.
+        if (".mcleaner-bak-" in p || ".mcleaner-new-" in p) return null
         if (isDirectory && topLevel && p.substringAfterLast('/').lowercase() in standardRootDirs) return null
         if (isDirectory) {
             // Android/, Android/data, Android/media look empty to apps on Android 11 but are system dirs.

@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -86,6 +88,9 @@ fun AutomationRows(settings: Settings?, full: Boolean, vm: SettingsViewModel) {
 @Composable
 fun BackupSection(vm: SettingsViewModel) {
     val pending by vm.pendingImport.collectAsStateWithLifecycle()
+    val pendingDay by vm.pendingDay.collectAsStateWithLifecycle()
+    val copies by vm.copies.collectAsStateWithLifecycle()
+    var showCopies by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(vm::exportTo)
     }
@@ -96,8 +101,10 @@ fun BackupSection(vm: SettingsViewModel) {
     Text(tr("Перенос настроек", "Transfer settings"), style = MaterialTheme.typography.titleMedium)
     Text(
         tr(
-            "Белый список, автоускорение, расписание и предупреждение о памяти — в файл, например на флешку, и обратно. Список замороженных приложений не переносится.",
-            "Whitelist, auto-boost, schedule and memory warning — to a file, e.g. on a flash drive, and back. The frozen apps list is not transferred.",
+            "Все настройки, язык и тема — в файл, например на флешку, и обратно. Список замороженных приложений не переносится. " +
+                "Копия сама хранится в /sdcard/MCleaner и обновляется при каждом изменении; раз в день перед первым изменением сохраняется копия по дате (последние 10).",
+            "All settings, language and theme — to a file, e.g. on a flash drive, and back. The frozen apps list is not transferred. " +
+                "A copy is kept in /sdcard/MCleaner and updated on every change; once a day, before the first change, a dated copy is saved (last 10).",
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -122,12 +129,64 @@ fun BackupSection(vm: SettingsViewModel) {
             },
             modifier = Modifier.heightIn(min = MinTouch),
         ) { Text(tr("Импорт из файла…", "Import from file…")) }
+        OutlinedButton(
+            onClick = {
+                vm.loadCopies()
+                showCopies = true
+            },
+            modifier = Modifier.heightIn(min = MinTouch),
+        ) { Text(tr("Восстановить из копии…", "Restore from a copy…")) }
+    }
+
+    if (showCopies) {
+        AlertDialog(
+            onDismissRequest = { showCopies = false },
+            title = { Text(tr("Копии настроек по датам", "Dated settings copies")) },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                ) {
+                    when {
+                        copies == null -> Text(tr("Читаю…", "Reading…"))
+                        copies!!.isEmpty() -> Text(
+                            tr(
+                                "Копий пока нет. Первая появится в день, когда вы измените настройки. Нужен полный режим (доступ к памяти).",
+                                "No copies yet. The first appears on a day you change settings. Needs full mode (storage access).",
+                            ),
+                        )
+                        else -> copies!!.forEach { (day, d) ->
+                            TextButton(
+                                onClick = {
+                                    showCopies = false
+                                    vm.restoreCopy(day)
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = MinTouch),
+                            ) {
+                                Text(
+                                    tr(
+                                        "${app.mcleaner.core.update.BackupCopies.label(day)} — белый список: ${d.whitelist.size}, без фона: ${d.noBackground.size}, без автозапуска: ${d.noAutostart.size}",
+                                        "${app.mcleaner.core.update.BackupCopies.label(day)} — whitelist: ${d.whitelist.size}, no background: ${d.noBackground.size}, no autostart: ${d.noAutostart.size}",
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCopies = false }, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Закрыть", "Close")) } },
+        )
     }
 
     pending?.let { d ->
         AlertDialog(
             onDismissRequest = vm::cancelImport,
-            title = { Text(tr("Импортировать настройки?", "Import settings?")) },
+            title = {
+                Text(
+                    pendingDay?.let { tr("Восстановить копию от ${app.mcleaner.core.update.BackupCopies.label(it)}?", "Restore the copy of ${app.mcleaner.core.update.BackupCopies.label(it)}?") }
+                        ?: tr("Импортировать настройки?", "Import settings?"),
+                )
+            },
             text = {
                 Text(
                     tr(
@@ -140,7 +199,7 @@ fun BackupSection(vm: SettingsViewModel) {
                     ),
                 )
             },
-            confirmButton = { Button(onClick = vm::confirmImport, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Импортировать", "Import")) } },
+            confirmButton = { Button(onClick = vm::confirmImport, modifier = Modifier.heightIn(min = MinTouch)) { Text(if (pendingDay != null) tr("Восстановить", "Restore") else tr("Импортировать", "Import")) } },
             dismissButton = { TextButton(onClick = vm::cancelImport, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
         )
     }

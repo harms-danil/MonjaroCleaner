@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 data class OverviewUi(
     val topApps: List<AppInfo> = emptyList(),
     val topCache: List<AppInfo> = emptyList(),
+    /** Every app with its memory, cache and average CPU: rows of the overview table. */
+    val apps: List<AppInfo> = emptyList(),
     /** «Процессор» list: label → share of the whole processor. Null until loaded. */
     val cpu: app.mcleaner.data.CpuPicture? = null,
     val cpuLabels: Map<String, String> = emptyMap(),
@@ -76,7 +78,7 @@ class OverviewViewModel(private val c: AppContainer) : ViewModel() {
             val kept = running.mapNotNull { a -> BoostPolicy.skipReason(a, ctx)?.let { a to it } }
             val top = apps.filter { it.pssKb != null }.sortedByDescending { it.pssKb }.take(TOP)
             val topCache = apps.filter { (it.cacheBytes ?: 0) > 0 }.sortedByDescending { it.cacheBytes }.take(TOP)
-            _ui.value = _ui.value.copy(topApps = top, topCache = topCache, candidates = candidates, loaded = true, toStop = toStop, kept = kept, busyKnown = ctx.busyKnown)
+            _ui.value = _ui.value.copy(topApps = top, topCache = topCache, apps = apps, candidates = candidates, loaded = true, toStop = toStop, kept = kept, busyKnown = ctx.busyKnown)
         }.also { job -> job.invokeOnCompletion { if (refreshAgain) viewModelScope.launch { refresh() } } }
     }
 

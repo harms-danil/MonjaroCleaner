@@ -177,9 +177,27 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     private val _pendingImport = MutableStateFlow<BackupData?>(null)
     val pendingImport: StateFlow<BackupData?> = _pendingImport.asStateFlow()
 
+    /** Day (yyyyMMdd) of the copy waiting in [pendingImport]; null for a file import. */
+    private val _pendingDay = MutableStateFlow<String?>(null)
+    val pendingDay: StateFlow<String?> = _pendingDay.asStateFlow()
+
+    /** Daily copies from /sdcard/MCleaner/backup, newest first; null = not loaded yet. */
+    private val _copies = MutableStateFlow<List<Pair<String, BackupData>>?>(null)
+    val copies: StateFlow<List<Pair<String, BackupData>>?> = _copies.asStateFlow()
+
+    fun loadCopies() {
+        viewModelScope.launch { _copies.value = c.folder.copies() }
+    }
+
+    fun restoreCopy(day: String) {
+        val d = _copies.value?.firstOrNull { it.first == day }?.second ?: return
+        _pendingDay.value = day
+        _pendingImport.value = d
+    }
+
     fun exportTo(uri: Uri) {
         viewModelScope.launch {
-            val text = SettingsBackup.encode(c.settings.current().toBackup())
+            val text = SettingsBackup.encode(c.backupSnapshot(c.settings.current()))
             val ok = withContext(Dispatchers.IO) {
                 runCatching { c.appContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
             }
@@ -190,7 +208,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     /** No system file picker on the head unit: save into /sdcard/MCleaner/export instead. */
     fun exportToFolder() {
         viewModelScope.launch {
-            val text = SettingsBackup.encode(c.settings.current().toBackup())
+            val text = SettingsBackup.encode(c.backupSnapshot(c.settings.current()))
             val path = withContext(Dispatchers.IO) { c.folder.writeExport(text) }
             _message.value = path?.let { tr("Сохранено: $it", "Saved: $it") } ?: tr("Нет доступа к памяти: включите полный режим", "No storage access: enable full mode")
         }
@@ -216,23 +234,32 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
                 }.getOrNull()
             }
             val data = text?.let(SettingsBackup::decode)
-            if (data == null) _message.value = tr("Это не файл настроек MCleaner", "This is not an MCleaner settings file")
-            else _pendingImport.value = data
+            if (data == null) {
+                _message.value = tr("Это не файл настроек MCleaner", "This is not an MCleaner settings file")
+            } else {
+                _pendingDay.value = null
+                _pendingImport.value = data
+            }
         }
     }
 
     fun confirmImport() {
         val data = _pendingImport.value ?: return
+        val day = _pendingDay.value
         _pendingImport.value = null
+        _pendingDay.value = null
         viewModelScope.launch {
             c.settings.applyImport(data)
             c.syncBackgroundWork()
-            _message.value = tr("Настройки импортированы", "Settings imported")
+            c.ui.applyBackup(data.language, data.theme)
+            _message.value = day?.let { tr("Настройки восстановлены из копии от ${app.mcleaner.core.update.BackupCopies.label(it)}", "Settings restored from the copy of ${app.mcleaner.core.update.BackupCopies.label(it)}") }
+                ?: tr("Настройки импортированы", "Settings imported")
         }
     }
 
     fun cancelImport() {
         _pendingImport.value = null
+        _pendingDay.value = null
     }
 
     fun reportNoPicker() {

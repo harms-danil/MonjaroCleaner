@@ -45,6 +45,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -105,8 +109,8 @@ fun AppsScreen() {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(ui.sort == AppSort.NAME, { vm.setSort(AppSort.NAME) }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
-                FilterChip(ui.sort == AppSort.MEMORY, { vm.setSort(AppSort.MEMORY) }, { Text(tr("По памяти", "By memory")) }, Modifier.heightIn(min = 48.dp))
                 FilterChip(ui.sort == AppSort.CPU, { vm.setSort(AppSort.CPU) }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp), enabled = full || ui.sort == AppSort.CPU)
+                FilterChip(ui.sort == AppSort.MEMORY, { vm.setSort(AppSort.MEMORY) }, { Text(tr("По памяти", "By memory")) }, Modifier.heightIn(min = 48.dp))
                 FilterChip(ui.sort == AppSort.CACHE, { vm.setSort(AppSort.CACHE) }, { Text(tr("По кэшу", "By cache")) }, Modifier.heightIn(min = 48.dp))
                 FilterChip(ui.onlyRunning, { vm.setOnlyRunning(!ui.onlyRunning) }, { Text(tr("Только работающие", "Running only")) }, Modifier.heightIn(min = 48.dp), enabled = full || ui.onlyRunning)
                 FilterChip(ui.hideSystem, { vm.setHideSystem(!ui.hideSystem) }, { Text(tr("Без системных", "No system apps")) }, Modifier.heightIn(min = 48.dp))
@@ -121,11 +125,26 @@ fun AppsScreen() {
                     SystemScreens.usageAccess(context)
                 }
             }
+            val runningTests by vm.folderTests.collectAsStateWithLifecycle()
+            val missing by vm.copyMissing.collectAsStateWithLifecycle()
+            val measuring by vm.measuring.collectAsStateWithLifecycle()
+            var forgetting by remember { mutableStateOf<app.mcleaner.core.diag.FolderTestRecord?>(null) }
+            runningTests.forEach { t ->
+                val label = ui.apps.firstOrNull { it.packageName == t.packageName }?.label ?: t.packageName
+                FolderTestBanner(
+                    tr("Идёт проверка без папки: $label. Папка ${t.original} переименована.", "Test without the folder: $label. ${t.original} is renamed."),
+                    measuring = measuring == t.backup,
+                    canForget = t.backup in missing,
+                    onRestore = { vm.restoreFolderTest(t) },
+                    onForget = { forgetting = t },
+                )
+            }
+            forgetting?.let { t -> ForgetTestDialog(t, onConfirm = { forgetting = null; vm.forgetFolderTest(t) }, onCancel = { forgetting = null }) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Spacer(Modifier.width(52.dp))
                 Header(tr("Приложение", "App"), Modifier.weight(1f))
-                Header(tr("ОЗУ", "RAM"), Modifier.width(100.dp))
                 Header(tr("ЦП", "CPU"), Modifier.width(80.dp))
+                Header(tr("ОЗУ", "RAM"), Modifier.width(100.dp))
                 Header(tr("Кэш", "Cache"), Modifier.width(100.dp))
                 Spacer(Modifier.width(MinTouch + ACTION_WIDTH * 2 + 8.dp))
             }
@@ -223,7 +242,37 @@ fun AppsScreen() {
         )
     }
     val diag by vm.diag.collectAsStateWithLifecycle()
-    diag?.let { DiagnosticsDialog(it, vm::closeDiag) }
+    val folderTests by vm.folderTests.collectAsStateWithLifecycle()
+    val copyMissing by vm.copyMissing.collectAsStateWithLifecycle()
+    val confirm by vm.restoreConfirm.collectAsStateWithLifecycle()
+    confirm?.let { RestoreConfirmDialog(it, onConfirm = { vm.restoreFolderTest(it.record, confirmed = true) }, onCancel = vm::cancelRestoreConfirm) }
+    diag?.let { DiagnosticsDialog(
+            it, folderTests, vm::closeDiag,
+            FolderActions(vm::startFolderTest, vm::restoreFolderTest, vm::forgetFolderTest, vm::deleteLeftover, vm::rebootUnit, copyMissing),
+        ) }
+}
+
+/** A running «Проверка без папки» on the apps screen: put the folder back, or forget a test whose copy is gone. */
+@Composable
+private fun FolderTestBanner(text: String, measuring: Boolean, canForget: Boolean, onRestore: () -> Unit, onForget: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, modifier = Modifier.weight(1f))
+        if (canForget) {
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = onForget, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть проверку…", "Forget the test…")) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Button(onClick = onRestore, enabled = !measuring, modifier = Modifier.heightIn(min = MinTouch)) {
+            Text(if (measuring) tr("Измеряю…", "Measuring…") else tr("Вернуть папку", "Put it back"))
+        }
+    }
 }
 
 @Composable
@@ -260,8 +309,8 @@ private fun AppRow(
             if (whitelisted) Badge(tr("в белом списке", "whitelisted"), BadgeKind.GOOD)
             if (app.isFrozen) Badge(tr("заморожено", "frozen"), BadgeKind.INFO)
         }
-        Text(app.pssKb?.let(Formatters::kb) ?: "—", Modifier.width(100.dp))
         Text(app.cpuPercent?.let(Formatters::percent) ?: "—", Modifier.width(80.dp))
+        Text(app.pssKb?.let(Formatters::kb) ?: "—", Modifier.width(100.dp))
         Text(app.cacheBytes?.let(Formatters::bytes) ?: "—", Modifier.width(100.dp))
         IconButton(onClick = { onWhitelist(!whitelisted) }, modifier = Modifier.size(MinTouch)) {
             Icon(
@@ -281,3 +330,33 @@ private fun AppRow(
 }
 
 private val ACTION_WIDTH = 120.dp
+
+/** A test that came back from settings.json (a reinstall): the user sees both folders before anything moves. */
+@Composable
+private fun RestoreConfirmDialog(c: AppsViewModel.RestoreConfirm, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    fun describe(l: app.mcleaner.domain.FolderTests.Lookup) = when (l) {
+        is app.mcleaner.domain.FolderTests.Lookup.Found -> tr("${l.folder.files} файлов, ${l.folder.sizeKb} КБ", "${l.folder.files} files, ${l.folder.sizeKb} KB")
+        app.mcleaner.domain.FolderTests.Lookup.None -> tr("нет", "none")
+        app.mcleaner.domain.FolderTests.Lookup.Failed -> tr("не удалось посчитать", "could not count")
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(tr("Вернуть папку из старой проверки?", "Restore the folder of an earlier test?")) },
+        text = {
+            Text(
+                tr(
+                    "Эту проверку MCleaner узнал из копии настроек после переустановки. Сравните:\n\n" +
+                        "Копия ${c.record.backup}: ${describe(c.copy)}\n" +
+                        "Сейчас ${c.record.original}: ${describe(c.current)}\n\n" +
+                        "Копия станет папкой приложения, а нынешняя папка сохранится рядом как …mcleaner-new-…",
+                    "MCleaner learned about this test from the settings backup after a reinstall. Compare:\n\n" +
+                        "Copy ${c.record.backup}: ${describe(c.copy)}\n" +
+                        "Now ${c.record.original}: ${describe(c.current)}\n\n" +
+                        "The copy becomes the app's folder; the current one is kept next to it as …mcleaner-new-…",
+                ),
+            )
+        },
+        confirmButton = { androidx.compose.material3.Button(onClick = onConfirm, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Вернуть", "Restore")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
+    )
+}

@@ -1,6 +1,5 @@
 package app.mcleaner.ui.settings
 
-import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mcleaner.core.i18n.Language
@@ -25,7 +23,6 @@ import app.mcleaner.data.UiPrefs
 @Composable
 fun AppearanceSection(prefs: UiPrefs) {
     val theme by prefs.theme.collectAsStateWithLifecycle()
-    val activity = LocalContext.current as? Activity
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(tr("Внешний вид", "Appearance"), style = MaterialTheme.typography.titleMedium)
@@ -34,7 +31,7 @@ fun AppearanceSection(prefs: UiPrefs) {
                 Choice(
                     label = if (lang == Language.RU) "Русский" else "English",
                     selected = prefs.language == lang,
-                    onClick = { if (prefs.setLanguage(lang)) activity?.recreate() },
+                    onClick = { prefs.setLanguage(lang) },
                 )
             }
         }

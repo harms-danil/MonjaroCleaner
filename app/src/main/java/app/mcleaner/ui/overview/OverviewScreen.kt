@@ -1,5 +1,7 @@
 package app.mcleaner.ui.overview
 
+import androidx.lifecycle.repeatOnLifecycle
+
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.parse.ProcessNames
 import androidx.compose.foundation.background
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -62,13 +65,18 @@ fun OverviewScreen() {
     if (showHistory) HistoryDialog(app.mcleaner.ui.common.container().history) { showHistory = false }
     var showPreview by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPreview) BoostPreviewDialog(ui) { showPreview = false }
-    var top by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(TopList.MEMORY) }
-    val byCache = top == TopList.CACHE
-    if (top == TopList.CPU && full) {
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            while (true) {
-                vm.loadCpu()
-                kotlinx.coroutines.delay(10_000)
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(OverviewSort.CPU) }
+    // Without full mode only the cache is known: show that instead of an empty processor list.
+    val sort = if (full) chosen else OverviewSort.CACHE
+    if (full) {
+        // Only while the screen is in front: the head unit keeps MCleaner in the background most of the time.
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        androidx.compose.runtime.LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                while (true) {
+                    vm.loadCpu()
+                    kotlinx.coroutines.delay(10_000)
+                }
             }
         }
     }
@@ -130,38 +138,20 @@ fun OverviewScreen() {
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        when (top) {
-                            TopList.MEMORY -> tr("Больше всего памяти", "Top memory users")
-                            TopList.CPU -> tr("Больше всего грузят процессор", "Top processor users")
-                            TopList.CACHE -> tr("Больше всего кэша", "Largest cache")
+                        when (sort) {
+                            OverviewSort.CPU -> tr("Больше всего грузят процессор", "Top processor users")
+                            OverviewSort.MEMORY -> tr("Больше всего памяти", "Top memory users")
+                            OverviewSort.CACHE -> tr("Больше всего кэша", "Largest cache")
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.FilterChip(top == TopList.MEMORY, { top = TopList.MEMORY }, { Text(tr("Память", "Memory")) }, Modifier.heightIn(min = 40.dp))
-                    androidx.compose.material3.FilterChip(top == TopList.CPU, { top = TopList.CPU }, { Text(tr("Процессор", "Processor")) }, Modifier.heightIn(min = 40.dp))
-                    androidx.compose.material3.FilterChip(byCache, { top = TopList.CACHE }, { Text(tr("Кэш", "Cache")) }, Modifier.heightIn(min = 40.dp))
+                    androidx.compose.material3.FilterChip(sort == OverviewSort.CPU, { chosen = OverviewSort.CPU }, { Text(tr("Процессор", "Processor")) }, Modifier.heightIn(min = 40.dp), enabled = full)
+                    androidx.compose.material3.FilterChip(sort == OverviewSort.MEMORY, { chosen = OverviewSort.MEMORY }, { Text(tr("Память", "Memory")) }, Modifier.heightIn(min = 40.dp), enabled = full)
+                    androidx.compose.material3.FilterChip(sort == OverviewSort.CACHE, { chosen = OverviewSort.CACHE }, { Text(tr("Кэш", "Cache")) }, Modifier.heightIn(min = 40.dp))
                 }
-                if (top == TopList.CPU) {
-                    CpuList(ui, full)
-                    return@Column
-                }
-                val list = if (byCache) ui.topCache else ui.topApps
-                when {
-                    !byCache && !full -> Text(tr("Доступно в полном режиме", "Available in full mode"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    !ui.loaded -> Text(tr("Загрузка…", "Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    list.isEmpty() -> Text(
-                        if (byCache) tr("Кэша нет или нет доступа к статистике", "No cache or no usage access") else tr("Нет данных", "No data"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                list.forEach { app ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(app.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (byCache) Formatters.bytes(app.cacheBytes ?: 0) else Formatters.kb(app.pssKb ?: 0))
-                    }
-                }
+                TopTable(ui, sort, full)
             }
             Column(
                 Modifier.width(300.dp).fillMaxHeight(),
@@ -229,47 +219,64 @@ fun OverviewScreen() {
     }
 }
 
-private enum class TopList { MEMORY, CPU, CACHE }
-
-/** Every process that loads the processor, apps and the system's own (logd, kworker…), share of all cores. */
+/**
+ * Processor, memory and cache side by side; the chips only change the order. The processor column covers
+ * every process (apps and the system's own: logd, kworker…), as a share of all cores.
+ */
 @Composable
-private fun CpuList(ui: OverviewUi, full: Boolean) {
-    val pic = ui.cpu
+private fun TopTable(ui: OverviewUi, sort: OverviewSort, full: Boolean) {
+    val rows = OverviewRows.build(ui.apps, ui.cpu?.top, sort, TABLE_ROWS)
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth()) {
+        Text(tr("Приложение или процесс", "App or process"), color = hint, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(tr("ЦП", "CPU"), color = hint, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
+        Text(tr("ОЗУ", "RAM"), color = hint, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(100.dp))
+        Text(tr("Кэш", "Cache"), color = hint, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(100.dp))
+    }
     when {
-        !full -> Text(tr("Доступно в полном режиме", "Available in full mode"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        pic == null -> Text(tr("Загрузка…", "Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> {
-            pic.top.forEach { p ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val pkg = p.packageName
-                    val name = when {
-                        pkg == "android" -> tr("Система Android", "Android System")
-                        pkg != null -> ui.cpuLabels[pkg] ?: pkg
-                        else -> ProcessNames.friendly(p.name) ?: p.name
-                    }
-                    val real = when {
-                        pkg == "android" -> "system_server"
-                        pkg != null && p.listedAs != null -> tr("$pkg · в списке процессов — ${p.listedAs}", "$pkg · listed as ${p.listedAs}")
-                        pkg != null -> pkg
-                        else -> tr("${p.name} · служба системы", "${p.name} · system process")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (real != name) Text(real, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(Formatters.percent(p.percent))
+        !ui.loaded -> Text(tr("Загрузка…", "Loading…"), color = hint)
+        rows.isEmpty() -> Text(if (sort == OverviewSort.CACHE) tr("Кэша нет или нет доступа к статистике", "No cache or no usage access") else tr("Нет данных", "No data"), color = hint)
+    }
+    rows.forEach { r ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            val pkg = r.packageName
+            val name = when {
+                pkg == "android" -> tr("Система Android", "Android System")
+                pkg != null -> ui.apps.firstOrNull { it.packageName == pkg }?.label ?: ui.cpuLabels[pkg] ?: pkg
+                else -> ProcessNames.friendly(r.key) ?: r.key
+            }
+            val real = when {
+                pkg == "android" -> "system_server"
+                pkg != null && r.listedAs != null -> tr("$pkg · в списке процессов — ${r.listedAs}", "$pkg · listed as ${r.listedAs}")
+                pkg != null -> pkg
+                else -> tr("${r.key} · служба системы", "${r.key} · system process")
+            }
+            // The real name in small print on the same line: eight rows fit without scrolling.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 360.dp))
+                if (real != name) {
+                    Text(real, color = hint, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
                 }
             }
-            pic.total?.let { t ->
-                Text(
-                    tr(
-                        "Всего ${Formatters.percent(t.total)}: программы ${Formatters.percent(t.user)}, ядро системы ${Formatters.percent(t.kernel)}, ожидание накопителя ${Formatters.percent(t.iowait)}. Среднее за последние полминуты; плитка вверху — за 2 секунды, поэтому скачет.",
-                        "Total ${Formatters.percent(t.total)}: programs ${Formatters.percent(t.user)}, system kernel ${Formatters.percent(t.kernel)}, waiting for storage ${Formatters.percent(t.iowait)}. Average over the last half minute; the tile above covers 2 seconds, so it jumps.",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                )
-            }
+            Text(r.cpu?.let(Formatters::percent) ?: "—", textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
+            Text(r.memKb?.let(Formatters::kb) ?: "—", textAlign = TextAlign.End, modifier = Modifier.width(100.dp))
+            Text(r.cacheBytes?.let(Formatters::bytes) ?: "—", textAlign = TextAlign.End, modifier = Modifier.width(100.dp))
+        }
+    }
+    if (!full) {
+        Text(tr("Процессор и память видны в полном режиме", "Processor and memory are shown in full mode"), color = hint, fontSize = 13.sp)
+    } else {
+        ui.cpu?.total?.let { t ->
+            Text(
+                tr(
+                    "ЦП всего ${Formatters.percent(t.total)}: программы ${Formatters.percent(t.user)}, ядро системы ${Formatters.percent(t.kernel)}, ожидание накопителя ${Formatters.percent(t.iowait)} — среднее за полминуты; плитка вверху — за 2 секунды.",
+                    "CPU total ${Formatters.percent(t.total)}: programs ${Formatters.percent(t.user)}, system kernel ${Formatters.percent(t.kernel)}, waiting for storage ${Formatters.percent(t.iowait)} — average over half a minute; the tile above covers 2 seconds.",
+                ),
+                color = hint,
+                fontSize = 13.sp,
+            )
         }
     }
 }
+
+private const val TABLE_ROWS = 8

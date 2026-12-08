@@ -33,6 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.update.UPDATE_REPO
+import app.mcleaner.ui.common.InfoButton
+import app.mcleaner.ui.common.InfoPart
 import app.mcleaner.ui.common.MinTouch
 import app.mcleaner.ui.common.container
 import app.mcleaner.ui.update.UpdateSection
@@ -67,26 +69,26 @@ fun AboutScreen() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            tr("MCleaner — очистка памяти и кэша магнитолы Geely Monjaro", "MCleaner — memory and cache cleaner for the Geely Monjaro head unit"),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
-        Text("MCleaner", style = MaterialTheme.typography.headlineMedium)
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(tr("Что умеет", "What it does"), style = MaterialTheme.typography.titleMedium)
-            FEATURES.forEach { (ru, en) -> Text("• " + tr(ru, en)) }
-            Text(
-                tr(
-                    "Полный режим работает через Shizuku — права ADB, root не нужен. Без Shizuku доступны обзор, очистка мусора и мягкая выгрузка фоновых приложений.",
-                    "Full mode works through Shizuku — ADB rights, no root needed. Without Shizuku: overview, junk cleanup and a gentle unload of background apps.",
+        // One compact line instead of a big header: the update buttons below fit without scrolling on 720 px.
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("MCleaner", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    tr("Очистка памяти и кэша магнитолы Geely Monjaro", "Memory and cache cleaner for the Geely Monjaro head unit"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(tr("Что умеет", "What it does"), color = MaterialTheme.colorScheme.primary)
+            InfoButton(
+                tr("Что умеет MCleaner", "What MCleaner does"),
+                FEATURES.map { (ru, en) -> InfoPart(null, tr(ru, en)) } + InfoPart(
+                    tr("Полный режим", "Full mode"),
+                    tr(
+                        "Работает через Shizuku — права ADB, root не нужен. Без Shizuku доступны обзор, очистка мусора и мягкая выгрузка фоновых приложений.",
+                        "Works through Shizuku — ADB rights, no root needed. Without Shizuku: overview, junk cleanup and a gentle unload of background apps.",
+                    ),
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(

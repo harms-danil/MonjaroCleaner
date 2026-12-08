@@ -2,6 +2,7 @@ package app.mcleaner.data
 
 import android.content.Context
 import android.os.Environment
+import app.mcleaner.core.update.BackupCopies
 import app.mcleaner.core.update.BackupData
 import app.mcleaner.core.update.SettingsBackup
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +70,36 @@ class MCleanerFolder(private val context: Context, private val hasAccess: () -> 
             if (!available) return@withContext false
             runCatching {
                 if (backupFile.exists() && decodeBackupFile() == null && !moveAsideBroken()) return@runCatching false
-                writeDurably(backupFile, SettingsBackup.encode(data))
+                val text = SettingsBackup.encode(data)
+                if (backupFile.exists() && backupFile.readText() == text) return@runCatching true
+                keepDailyCopy()
+                writeDurably(backupFile, text)
             }.getOrDefault(false)
+        }
+    }
+
+    private val copiesDir: File get() = File(shared, "backup")
+
+    /** Before the first change of a day: the current settings.json (already checked readable) as that day's copy. */
+    private fun keepDailyCopy() {
+        if (!backupFile.isFile) return
+        runCatching {
+            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+            if (!BackupCopies.plausibleDay(day)) return@runCatching
+            val dir = copiesDir.apply { mkdirs() }
+            val copy = File(dir, BackupCopies.name(day))
+            if (!copy.exists()) writeDurably(copy, backupFile.readText())
+            BackupCopies.toPrune(dir.list()?.toList().orEmpty()).forEach { File(dir, it).delete() }
+        }
+    }
+
+    /** Daily copies, newest first, with what each holds; unreadable ones are left out. */
+    suspend fun copies(): List<Pair<String, BackupData>> = withContext(Dispatchers.IO) {
+        if (!available) return@withContext emptyList()
+        BackupCopies.newestFirst(copiesDir.list()?.toList().orEmpty()).mapNotNull { name ->
+            val f = File(copiesDir, name)
+            val d = runCatching { if (f.length() > MAX_BACKUP_BYTES) null else SettingsBackup.decode(f.readText()) }.getOrNull()
+            d?.let { BackupCopies.dayOf(name)!! to it }
         }
     }
 

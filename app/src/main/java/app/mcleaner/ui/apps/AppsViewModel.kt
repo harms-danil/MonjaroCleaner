@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -31,7 +32,7 @@ data class CacheStuck(val packageName: String, val label: String, val bytes: Lon
 data class AppsUi(
     val loading: Boolean = true,
     val apps: List<AppInfo> = emptyList(),
-    val sort: AppSort = AppSort.MEMORY,
+    val sort: AppSort = AppSort.CPU,
     val onlyRunning: Boolean = false,
     /** «Без системных»: only apps the user installed. */
     val hideSystem: Boolean = false,
@@ -65,7 +66,19 @@ data class AppsUi(
 }
 
 /** «Диагностика» of one app: [step] while running, then [result] or [error]. */
-data class DiagState(val label: String, val step: String? = null, val result: app.mcleaner.domain.DiagSummary? = null, val error: String? = null)
+data class DiagState(
+    val label: String,
+    val step: String? = null,
+    val result: app.mcleaner.domain.DiagSummary? = null,
+    val error: String? = null,
+    val packageName: String = "",
+    /** «Проверка без папки»: where the app's folder is; null while looking. */
+    val lookup: app.mcleaner.domain.FolderTests.Lookup? = null,
+    /** Folders the app recreated during earlier tests (…mcleaner-new-…), offered for deletion. */
+    val leftovers: List<String> = emptyList(),
+    val folderBusy: Boolean = false,
+    val folderMessage: String? = null,
+)
 
 class AppsViewModel(private val c: AppContainer) : ViewModel() {
     private val _diag = MutableStateFlow<DiagState?>(null)
@@ -75,22 +88,141 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun diagnose(app: AppInfo) {
         if (_diag.value?.step != null) return
-        _diag.value = DiagState(app.label, step = tr("Начинаю", "Starting"))
+        val pkg = app.packageName
+        _diag.value = DiagState(app.label, step = tr("Начинаю", "Starting"), packageName = pkg)
         diagJob = viewModelScope.launch {
             _diag.value = try {
                 val r = kotlinx.coroutines.withTimeout(DIAG_TIMEOUT_MS) {
-                    c.diagnostics.run(app.packageName) { s -> _diag.value = _diag.value?.copy(step = s) }
+                    c.diagnostics.run(pkg) { s -> _diag.value = _diag.value?.copy(step = s) }
                 }
-                DiagState(app.label, result = r)
+                DiagState(app.label, result = r, packageName = pkg)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 L.w("Diag", "diagnosis timed out")
-                DiagState(app.label, error = tr("не уложилась в 2 минуты — Shizuku не отвечает?", "took over 2 minutes — is Shizuku responding?"))
+                DiagState(app.label, error = tr("не уложилась в 2 минуты — Shizuku не отвечает?", "took over 2 minutes — is Shizuku responding?"), packageName = pkg)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 L.w("Diag", "diagnosis failed", e)
-                DiagState(app.label, error = e.message ?: e.javaClass.simpleName)
+                DiagState(app.label, error = e.message ?: e.javaClass.simpleName, packageName = pkg)
             }
+            loadFolder(pkg)
+        }
+    }
+
+    /** Running «Проверка без папки» tests, for the banner and the dialog. */
+    val folderTests: StateFlow<List<app.mcleaner.core.diag.FolderTestRecord>> =
+        c.settings.settings.map { it.folderTests }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun updateDiag(pkg: String, f: (DiagState) -> DiagState) {
+        _diag.value?.takeIf { it.packageName == pkg }?.let { _diag.value = f(it) }
+    }
+
+    /** Like runCatching, but a cancelled scope stays cancelled. */
+    private suspend fun <T> orDefault(default: T, block: suspend () -> T): T = try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        L.w("Diag", "folder query failed", e)
+        default
+    }
+
+    private suspend fun loadFolder(pkg: String) {
+        val lookup = orDefault<app.mcleaner.domain.FolderTests.Lookup>(app.mcleaner.domain.FolderTests.Lookup.Failed) { c.folderTests.find(pkg) }
+        val leftovers = orDefault(emptyList<String>()) { c.folderTests.leftovers(pkg) }
+        updateDiag(pkg) { it.copy(lookup = lookup, leftovers = leftovers) }
+    }
+
+    private val _copyMissing = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Backups (by path) whose last restore found no copy: «Забыть проверку» is offered for them. */
+    val copyMissing: StateFlow<Set<String>> = _copyMissing.asStateFlow()
+
+    private fun markMissing(backup: String, missing: Boolean) =
+        _copyMissing.update { if (missing) it + backup else it - backup }
+
+    private val _measuring = MutableStateFlow<String?>(null)
+
+    /** The backup being measured before [RestoreConfirm]; taps on «Вернуть папку» wait for it. */
+    val measuring: StateFlow<String?> = _measuring.asStateFlow()
+
+    private var folderJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Runs one folder action at a time. The result goes to the dialog if it shows this app, else to the screen
+     * message; [after] may refresh the dialog.
+     */
+    private fun folderAction(pkg: String, action: suspend () -> app.mcleaner.domain.FolderTests.Result, after: (DiagState, app.mcleaner.domain.FolderTests.Result) -> DiagState = { d, _ -> d }) {
+        if (folderJob?.isActive == true) {
+            message(tr("Подождите, предыдущее действие с папкой ещё выполняется", "Wait, the previous folder action is still running"))
+            return
+        }
+        updateDiag(pkg) { it.copy(folderBusy = true, folderMessage = null) }
+        folderJob = viewModelScope.launch {
+            val r = action()
+            if (_diag.value?.packageName == pkg) {
+                updateDiag(pkg) { after(it.copy(folderBusy = false, folderMessage = r.message), r) }
+                loadFolder(pkg)
+            } else {
+                message(r.message)
+            }
+        }
+    }
+
+    private fun message(text: String) = _ui.update { it.copy(message = text) }
+
+    fun startFolderTest() {
+        val d = _diag.value ?: return
+        val found = d.lookup as? app.mcleaner.domain.FolderTests.Lookup.Found ?: return
+        folderAction(d.packageName, { c.folderTests.start(d.packageName, found.folder.path) })
+    }
+
+    /** A test restored from settings.json waits for this confirmation, with both folders measured. */
+    data class RestoreConfirm(
+        val record: app.mcleaner.core.diag.FolderTestRecord,
+        val copy: app.mcleaner.domain.FolderTests.Lookup,
+        val current: app.mcleaner.domain.FolderTests.Lookup,
+    )
+
+    private val _restoreConfirm = MutableStateFlow<RestoreConfirm?>(null)
+    val restoreConfirm: StateFlow<RestoreConfirm?> = _restoreConfirm.asStateFlow()
+
+    /** From the dialog or the banner. A record that came from settings.json is shown to the user first. */
+    fun restoreFolderTest(record: app.mcleaner.core.diag.FolderTestRecord, confirmed: Boolean = false) {
+        if (record.fromBackup && !confirmed) {
+            if (_measuring.value != null) return
+            _measuring.value = record.backup
+            viewModelScope.launch {
+                try {
+                    val failed: app.mcleaner.domain.FolderTests.Lookup = app.mcleaner.domain.FolderTests.Lookup.Failed
+                    val copy = orDefault(failed) { c.folderTests.measure(record.backup) }
+                    val current = orDefault(failed) { c.folderTests.measure(record.original) }
+                    _restoreConfirm.value = RestoreConfirm(record, copy, current)
+                } finally {
+                    _measuring.value = null
+                }
+            }
+            return
+        }
+        _restoreConfirm.value = null
+        folderAction(record.packageName, { c.folderTests.restore(record).also { markMissing(record.backup, it.copyMissing) } })
+    }
+
+    fun cancelRestoreConfirm() {
+        _restoreConfirm.value = null
+    }
+
+    fun forgetFolderTest(record: app.mcleaner.core.diag.FolderTestRecord) =
+        folderAction(record.packageName, { c.folderTests.forget(record).also { if (it.ok) markMissing(record.backup, false) } })
+
+    fun deleteLeftover(path: String) {
+        val pkg = _diag.value?.packageName ?: return
+        folderAction(pkg, { c.folderTests.deleteNew(pkg, path) })
+    }
+
+    fun rebootUnit() {
+        viewModelScope.launch {
+            if (!c.folderTests.reboot()) message(tr("Не удалось перезагрузить: нужен Shizuku", "Could not restart: Shizuku needed"))
         }
     }
 
