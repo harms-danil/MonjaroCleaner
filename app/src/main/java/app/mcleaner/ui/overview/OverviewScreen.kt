@@ -1,6 +1,7 @@
 package app.mcleaner.ui.overview
 
 import app.mcleaner.core.i18n.tr
+import app.mcleaner.core.parse.ProcessNames
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -239,10 +240,23 @@ private fun CpuList(ui: OverviewUi, full: Boolean) {
         pic == null -> Text(tr("Загрузка…", "Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
             pic.top.forEach { p ->
-                Row(Modifier.fillMaxWidth()) {
-                    val name = p.packageName?.let { ui.cpuLabels[it] ?: if (it == "android") tr("Система Android", "Android System") else it }
-                        ?: tr("${p.name} (служба системы)", "${p.name} (system process)")
-                    Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val pkg = p.packageName
+                    val name = when {
+                        pkg == "android" -> tr("Система Android", "Android System")
+                        pkg != null -> ui.cpuLabels[pkg] ?: pkg
+                        else -> ProcessNames.friendly(p.name) ?: p.name
+                    }
+                    val real = when {
+                        pkg == "android" -> "system_server"
+                        pkg != null && p.listedAs != null -> tr("$pkg · в списке процессов — ${p.listedAs}", "$pkg · listed as ${p.listedAs}")
+                        pkg != null -> pkg
+                        else -> tr("${p.name} · служба системы", "${p.name} · system process")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (real != name) Text(real, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(Formatters.percent(p.percent))
                 }
             }

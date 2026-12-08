@@ -89,4 +89,76 @@ class CpuInfoParserTest {
         assertEquals(CpuTotal(total = 41.0, user = 18.0, kernel = 20.0, iowait = 1.5), CpuInfoParser.total(unit))
         assertEquals(null, CpuInfoParser.total("Permission Denial"))
     }
+
+    private val unnamed = """
+        Load: 25.0 / 24.0 / 23.0
+          76% 4051/zygote64: 44% user + 32% kernel / faults: 79412 minor
+          43% 600/surfaceflinger: 20% user + 23% kernel
+          8% 5000/zygote: 4% user + 4% kernel
+        91% TOTAL: 53% user + 32% kernel + 1% iowait
+    """.trimIndent()
+
+    @Test
+    fun `pids of processes that kept the zygote name`() {
+        assertEquals(setOf(4051, 5000), CpuInfoParser.unnamedPids(unnamed))
+    }
+
+    @Test
+    fun `an app process still called zygote64 is shown as its package`() {
+        val top = CpuInfoParser.topProcesses(
+            unnamed, setOf("com.logstas.myregion"), cores = 8, limit = 5,
+            pidNames = mapOf(4051 to "com.logstas.myregion"),
+        )
+        assertEquals(ProcessCpu("com.logstas.myregion", "com.logstas.myregion", 9.5, listedAs = "zygote64"), top[0])
+        assertEquals(ProcessCpu("surfaceflinger", null, 5.4), top[1])
+        assertEquals(ProcessCpu("zygote", null, 1.0), top[2])
+    }
+
+    @Test
+    fun `pid mappings of the activity manager give the process name of each pid`() {
+        val lru = """
+                PID #1605: ProcessRecord{35b7325 1605:system/1000}
+                PID #4051: ProcessRecord{8ba9b0b 4051:com.logstas.myregion/1000}
+                PID #1781: ProcessRecord{c4be580 1781:com.android.systemui/u0a24}
+                PID #7001: ProcessRecord{3b70e69 7001:ru.yandex.music:player/u0a88}
+        """.trimIndent()
+        assertEquals(
+            mapOf(1605 to "system", 4051 to "com.logstas.myregion", 1781 to "com.android.systemui", 7001 to "ru.yandex.music:player"),
+            CpuInfoParser.pidMappings(lru),
+        )
+    }
+
+    @Test
+    fun `the real zygote daemon stays as it is`() {
+        val top = CpuInfoParser.topProcesses(unnamed, emptySet(), cores = 8, limit = 5, pidNames = mapOf(4051 to "com.logstas.myregion"))
+        assertEquals(ProcessCpu("zygote", null, 1.0), top.first { it.name == "zygote" })
+    }
+
+    @Test
+    fun `an unnamed helper process is summed with its app without the note`() {
+        val out = """
+              40% 100/com.x: 40% user
+              8% 5000/zygote: 8% user
+        """.trimIndent()
+        val top = CpuInfoParser.topProcesses(out, setOf("com.x"), cores = 8, limit = 5, pidNames = mapOf(5000 to "com.x:svc"))
+        assertEquals(listOf(ProcessCpu("com.x", "com.x", 6.0)), top)
+    }
+
+    @Test
+    fun `per package counts an unnamed app process`() {
+        val pct = CpuInfoParser.perPackage(unnamed, setOf("com.logstas.myregion"), cores = 8, pidNames = mapOf(4051 to "com.logstas.myregion"))
+        assertEquals(mapOf("com.logstas.myregion" to 9.5), pct)
+    }
+
+    @Test
+    fun `pid mappings ignore the surrounding dump`() {
+        val dump = """
+            ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)
+              *APP* UID 1000 ProcessRecord{35b7325 1605:system/1000}
+                user #0 uid=1000 gids={1000}
+              PID mappings:
+                PID #4051: ProcessRecord{8ba9b0b 4051:com.logstas.myregion/1000}
+        """.trimIndent().lines().filter { "PID #" in it }.joinToString("\n")
+        assertEquals(mapOf(4051 to "com.logstas.myregion"), CpuInfoParser.pidMappings(dump))
+    }
 }

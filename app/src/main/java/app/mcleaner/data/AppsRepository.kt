@@ -76,7 +76,28 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         if (!r.ok) return@withContext null
         @Suppress("DEPRECATION")
         val installed = pm.getInstalledApplications(0).map { it.packageName }.toSet() + "android"
-        CpuPicture(CpuInfoParser.topProcesses(r.out, installed, cores, limit), CpuInfoParser.total(r.out))
+        CpuPicture(CpuInfoParser.topProcesses(r.out, installed, cores, limit, pidNames(r.out)), CpuInfoParser.total(r.out))
+    }
+
+    /** pid → process name for pids cpuinfo lists as zygote; misses are cached too (the real zygote daemon). */
+    private val pidNameCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val pidMisses = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    /**
+     * An app that never renamed its process shows up as «zygote64»; the activity manager knows whose pid it is.
+     * Asked only for pids not seen before — the CPU list polls every few seconds and that dump takes the AMS lock.
+     * A pid reused by another app between the two dumps would be misattributed; rare and short-lived.
+     */
+    private suspend fun pidNames(cpuinfo: String): Map<Int, String> {
+        val pids = CpuInfoParser.unnamedPids(cpuinfo)
+        pidNameCache.keys.retainAll(pids)
+        pidMisses.retainAll(pids)
+        if (pids.any { !pidNameCache.containsKey(it) && it !in pidMisses }) {
+            val r = privileged.exec(CpuInfoParser.PIDS_COMMAND)
+            val map = if (r.ok) CpuInfoParser.pidMappings(r.out) else emptyMap()
+            for (pid in pids) map[pid]?.let { pidNameCache[pid] = it } ?: pidMisses.add(pid)
+        }
+        return pidNameCache.toMap()
     }
 
     /** Packages with a process right now, from `ps` (fast). Null without Shizuku or if ps failed. */
@@ -117,7 +138,7 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         }
         val cpu: Map<String, Double>? = if (privileged.isAvailable) {
             val r = privileged.exec("dumpsys cpuinfo")
-            if (r.ok) CpuInfoParser.perPackage(r.out, packages, cores) else null
+            if (r.ok) CpuInfoParser.perPackage(r.out, packages, cores, pidNames(r.out)) else null
         } else {
             null
         }
