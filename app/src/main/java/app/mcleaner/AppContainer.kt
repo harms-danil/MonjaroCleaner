@@ -62,6 +62,7 @@ class AppContainer(context: Context) {
         return app.mcleaner.core.maintenance.Dexopt.plan(statuses, userApps, important)
     }
 
+    val diagnostics by lazy { app.mcleaner.domain.AppDiagnostics(appContext, shizuku) }
     val logExporter by lazy { app.mcleaner.domain.LogExporter(this, (appContext as MCleanerApp).logSink) }
 
     /** Journal: state changes of Shizuku, updates and settings, as they happen. */

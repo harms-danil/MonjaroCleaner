@@ -43,6 +43,11 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             extras.forEach { (name, text) -> put(name, text.toByteArray()) }
             sink.flush()
             sink.files().forEach { f -> put("journal/${f.name}", f.readBytes()) }
+            // The newest «Диагностика» reports, so one export carries them too.
+            runCatching {
+                File(android.os.Environment.getExternalStorageDirectory(), "MCleaner/diag").listFiles { f -> f.name.endsWith(".txt") }
+                    ?.sortedByDescending { it.lastModified() }?.take(5)
+            }.getOrNull()?.forEach { f -> runCatching { put("diag/${f.name}", f.readBytes()) } }
         }
         L.i("Export", "journal export done")
     }

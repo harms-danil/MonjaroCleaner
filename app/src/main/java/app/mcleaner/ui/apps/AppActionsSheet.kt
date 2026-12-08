@@ -40,6 +40,7 @@ fun AppActionsSheet(
     /** Null when the app has no screen to start (services, frozen apps). */
     onOpen: (() -> Unit)?,
     onUnfreezeAndOpen: () -> Unit,
+    onDiagnose: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -62,6 +63,7 @@ fun AppActionsSheet(
                 if (canStop) SheetButton(tr("Закрыть", "Close"), act(if (full) onStop else onOpenSettings))
                 SheetButton(tr("Очистить кэш", "Clear cache"), act(if (full) onClearCache else onOpenSettings))
                 if (full && canFreeze && !app.isFrozen) SheetButton(tr("Заморозить", "Freeze"), act(onFreeze))
+                if (full) SheetButton(tr("Диагностика", "Diagnostics"), act(onDiagnose))
                 androidx.compose.material3.TextButton(onClick = act(onOpenSettings), modifier = Modifier.heightIn(min = MinTouch)) {
                     Text(tr("Системная карточка", "System app page"))
                 }

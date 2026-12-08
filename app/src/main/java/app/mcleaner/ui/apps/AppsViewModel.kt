@@ -64,7 +64,43 @@ data class AppsUi(
             )
 }
 
+/** «Диагностика» of one app: [step] while running, then [result] or [error]. */
+data class DiagState(val label: String, val step: String? = null, val result: app.mcleaner.domain.DiagSummary? = null, val error: String? = null)
+
 class AppsViewModel(private val c: AppContainer) : ViewModel() {
+    private val _diag = MutableStateFlow<DiagState?>(null)
+    val diag: kotlinx.coroutines.flow.StateFlow<DiagState?> = _diag
+
+    private var diagJob: kotlinx.coroutines.Job? = null
+
+    fun diagnose(app: AppInfo) {
+        if (_diag.value?.step != null) return
+        _diag.value = DiagState(app.label, step = tr("Начинаю", "Starting"))
+        diagJob = viewModelScope.launch {
+            _diag.value = try {
+                val r = kotlinx.coroutines.withTimeout(DIAG_TIMEOUT_MS) {
+                    c.diagnostics.run(app.packageName) { s -> _diag.value = _diag.value?.copy(step = s) }
+                }
+                DiagState(app.label, result = r)
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                L.w("Diag", "diagnosis timed out")
+                DiagState(app.label, error = tr("не уложилась в 2 минуты — Shizuku не отвечает?", "took over 2 minutes — is Shizuku responding?"))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                L.w("Diag", "diagnosis failed", e)
+                DiagState(app.label, error = e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    /** Closes the result, or cancels a run still in progress. */
+    fun closeDiag() {
+        diagJob?.cancel()
+        diagJob = null
+        _diag.value = null
+    }
+
     private val _ui = MutableStateFlow(AppsUi())
     val ui: StateFlow<AppsUi> = _ui.asStateFlow()
 
@@ -333,5 +369,6 @@ class AppsViewModel(private val c: AppContainer) : ViewModel() {
 
     private companion object {
         const val STALE_MS = 3_000L
+        const val DIAG_TIMEOUT_MS = 120_000L
     }
 }

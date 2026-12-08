@@ -219,8 +219,11 @@ fun AppsScreen() {
                 null
             },
             onUnfreezeAndOpen = { vm.unfreeze(app, open = true) },
+            onDiagnose = { vm.diagnose(app) },
         )
     }
+    val diag by vm.diag.collectAsStateWithLifecycle()
+    diag?.let { DiagnosticsDialog(it, vm::closeDiag) }
 }
 
 @Composable
