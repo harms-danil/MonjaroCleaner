@@ -75,9 +75,10 @@ class Maintenance(private val context: Context, private val privileged: Privileg
     val trim: StateFlow<TrimProgress?> = _trim.asStateFlow()
 
     private val prefs = context.getSharedPreferences("maintenance", Context.MODE_PRIVATE)
-    private val _trimUnsupported = MutableStateFlow(prefs.getBoolean(KEY_TRIM_UNSUPPORTED, false))
+    // Remembered per firmware: a firmware update may bring TRIM support, so it is checked again after one.
+    private val _trimUnsupported = MutableStateFlow(prefs.getString(KEY_TRIM_UNSUPPORTED, null) == android.os.Build.FINGERPRINT)
 
-    /** Every partition answered «not supported»: the trim is hidden and skipped until checked again. */
+    /** Every partition answered «not supported» on this firmware: the trim is hidden and skipped. */
     val trimUnsupported: StateFlow<Boolean> = _trimUnsupported.asStateFlow()
 
     /** Only from a trim MCleaner ran and followed to the end, never from a partial log. */
@@ -86,16 +87,11 @@ class Maintenance(private val context: Context, private val privileged: Privileg
     }
 
     private fun setTrimUnsupported(on: Boolean) {
-        prefs.edit().putBoolean(KEY_TRIM_UNSUPPORTED, on).apply()
+        prefs.edit().putString(KEY_TRIM_UNSUPPORTED, if (on) android.os.Build.FINGERPRINT else null).apply()
         _trimUnsupported.value = on
         L.i("Maintenance", "storage trim unsupported: $on")
     }
 
-    /** «Проверить снова» (e.g. after a firmware update): forget the answer and trim once more. */
-    suspend fun recheckTrim(): TrimProgress {
-        setTrimUnsupported(false)
-        return trimStorage()
-    }
 
     private val historyFile get() = File(context.filesDir, "speed-history.json")
 
@@ -257,7 +253,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         const val TEST_MB = 256
         const val COMPILE_TIMEOUT_MS = 10 * 60_000L
         const val TRIM_WAIT_MS = 180_000L
-        private const val KEY_TRIM_UNSUPPORTED = "trim_unsupported"
+        private const val KEY_TRIM_UNSUPPORTED = "trim_unsupported_firmware"
 
         /** Read speed above this is the page cache, not the storage. */
         const val CACHED_READ_MBPS = 1000.0

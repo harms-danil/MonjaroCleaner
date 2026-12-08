@@ -142,11 +142,6 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
         return tr("Скомпилировано $ok из ${r.outcomes.size}", "Compiled $ok of ${r.outcomes.size}")
     }
 
-    fun recheckTrim() = runJob {
-        val p = c.maintenance.recheckTrim()
-        if (p.events.isEmpty() && !p.timedOut) tr("Не удалось запустить обслуживание накопителя", "Could not start the storage trim") else null
-    }
-
     fun trim() = runJob {
         val p = c.maintenance.trimStorage()
         if (p.events.isEmpty() && !p.timedOut) tr("Не удалось запустить обслуживание накопителя", "Could not start the storage trim") else null

@@ -295,25 +295,14 @@ private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgre
         }
     }
 
-    // Trim: what was before, progress, result.
-    androidx.compose.material3.HorizontalDivider()
-    Text(tr("Обслуживание накопителя (TRIM)", "Storage trim (TRIM)"), style = MaterialTheme.typography.titleSmall)
     ui.storage?.systemMaintenance?.let { Line(tr("Обслуживание самим Android", "Android's own maintenance"), Formatters.systemDate(it)) }
+    // Trim: what was before, progress, result. Gone on a unit whose storage refused it (until a firmware update).
     val unsupported by vm.trimUnsupported.collectAsStateWithLifecycle()
-    if (unsupported && trim?.running != true) {
-        // Nothing to do on this unit: one line instead of a button that can only fail.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                tr(
-                    "Накопитель этой магнитолы не поддерживает TRIM — обслуживать нечего, кнопка скрыта. Обслуживание по расписанию его пропускает.",
-                    "This head unit's storage does not support TRIM — nothing to maintain, the button is hidden. Scheduled maintenance skips it.",
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            TextButton(onClick = vm::recheckTrim, enabled = full && !running, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Проверить снова", "Check again")) }
-        }
-    } else TrimSection(s, trim, full, running, vm)
+    if (!unsupported || trim?.running == true) {
+        androidx.compose.material3.HorizontalDivider()
+        Text(tr("Обслуживание накопителя (TRIM)", "Storage trim (TRIM)"), style = MaterialTheme.typography.titleSmall)
+        TrimSection(s, trim, full, running, vm)
+    }
 
     // Speed tests.
     androidx.compose.material3.HorizontalDivider()
