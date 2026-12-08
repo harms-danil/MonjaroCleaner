@@ -353,7 +353,7 @@ private val ACTION_WIDTH = 120.dp
 @Composable
 private fun RestoreConfirmDialog(c: AppsViewModel.RestoreConfirm, onConfirm: () -> Unit, onCancel: () -> Unit) {
     fun describe(l: app.mcleaner.domain.FolderTests.Lookup) = when (l) {
-        is app.mcleaner.domain.FolderTests.Lookup.Found -> tr("${l.folder.files} файлов, ${l.folder.sizeKb} КБ", "${l.folder.files} files, ${l.folder.sizeKb} KB")
+        is app.mcleaner.domain.FolderTests.Lookup.Found -> FolderText.contents(l.folder)
         app.mcleaner.domain.FolderTests.Lookup.None -> tr("нет", "none")
         app.mcleaner.domain.FolderTests.Lookup.Failed -> tr("не удалось посчитать", "could not count")
     }

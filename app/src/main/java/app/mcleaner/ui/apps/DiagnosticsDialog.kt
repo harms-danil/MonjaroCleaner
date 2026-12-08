@@ -220,14 +220,14 @@ private fun FolderTestPart(state: DiagState, test: FolderTestRecord?, act: Folde
             state.lookup == null -> Text(tr("Ищу папку приложения…", "Looking for the app folder…"), fontSize = 14.sp, color = hint)
             state.lookup is FolderTests.Lookup.Failed -> Text(tr("Не удалось проверить папку приложения: Shizuku не ответил.", "Could not check the app folder: Shizuku did not answer."), fontSize = 14.sp, color = Palette.Warn)
             found == null -> Text(
-                tr("У приложения нет своей папки в общей памяти (/sdcard/${state.packageName} или Android/data) — проверять нечего.", "The app has no folder of its own on shared storage (/sdcard/${state.packageName} or Android/data) — nothing to test."),
+                tr("Своей папки в общей памяти у приложения нет — это обычное дело: данные лежат во внутренней памяти, и проверка без папки ему не нужна.", "The app has no folder of its own on shared storage — that is usual: its data is in internal storage, and it needs no test without the folder."),
                 fontSize = 14.sp, color = hint,
             )
             else -> {
                 Text(
                     tr(
-                        "${found.path}: ${found.files} файлов, ${found.sizeKb} КБ. Папка будет переименована (не удалена), приложение не останавливается. Вернуть можно в любой момент здесь или в «Приложениях».",
-                        "${found.path}: ${found.files} files, ${found.sizeKb} KB. The folder is renamed (not deleted), the app is not stopped. Put it back any time here or in Apps.",
+                        "${found.path}: ${FolderText.contents(found)}. Папка будет переименована (не удалена), приложение не останавливается. Вернуть можно в любой момент здесь или в «Приложениях».",
+                        "${found.path}: ${FolderText.contents(found)}. The folder is renamed (not deleted), the app is not stopped. Put it back any time here or in Apps.",
                     ),
                     fontSize = 14.sp, color = hint,
                 )
