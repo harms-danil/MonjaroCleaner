@@ -61,7 +61,16 @@ fun OverviewScreen() {
     if (showHistory) HistoryDialog(app.mcleaner.ui.common.container().history) { showHistory = false }
     var showPreview by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPreview) BoostPreviewDialog(ui) { showPreview = false }
-    var byCache by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var top by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(TopList.MEMORY) }
+    val byCache = top == TopList.CACHE
+    if (top == TopList.CPU && full) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            while (true) {
+                vm.loadCpu()
+                kotlinx.coroutines.delay(10_000)
+            }
+        }
+    }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -106,7 +115,7 @@ fun OverviewScreen() {
                 barColor = ramColor((s?.cpuPercent ?: 0) / 100f),
                 caption = listOfNotNull(
                     s?.tempC?.let { tr("Температура $it °C", "Temperature $it °C") },
-                    if (s?.cpuPercent == null) tr("Нагрузка — в полном режиме", "Load — in full mode") else null,
+                    if (s?.cpuPercent == null) (if (full) tr("Измеряю…", "Measuring…") else tr("Нагрузка — в полном режиме", "Load — in full mode")) else null,
                 ).joinToString(" · ").ifEmpty { " " },
                 modifier = Modifier.weight(1f),
             )
@@ -120,13 +129,22 @@ fun OverviewScreen() {
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (byCache) tr("Больше всего кэша", "Largest cache") else tr("Больше всего памяти", "Top memory users"),
+                        when (top) {
+                            TopList.MEMORY -> tr("Больше всего памяти", "Top memory users")
+                            TopList.CPU -> tr("Больше всего грузят процессор", "Top processor users")
+                            TopList.CACHE -> tr("Больше всего кэша", "Largest cache")
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.FilterChip(!byCache, { byCache = false }, { Text(tr("Память", "Memory")) }, Modifier.heightIn(min = 40.dp))
-                    androidx.compose.material3.FilterChip(byCache, { byCache = true }, { Text(tr("Кэш", "Cache")) }, Modifier.heightIn(min = 40.dp))
+                    androidx.compose.material3.FilterChip(top == TopList.MEMORY, { top = TopList.MEMORY }, { Text(tr("Память", "Memory")) }, Modifier.heightIn(min = 40.dp))
+                    androidx.compose.material3.FilterChip(top == TopList.CPU, { top = TopList.CPU }, { Text(tr("Процессор", "Processor")) }, Modifier.heightIn(min = 40.dp))
+                    androidx.compose.material3.FilterChip(byCache, { top = TopList.CACHE }, { Text(tr("Кэш", "Cache")) }, Modifier.heightIn(min = 40.dp))
+                }
+                if (top == TopList.CPU) {
+                    CpuList(ui, full)
+                    return@Column
                 }
                 val list = if (byCache) ui.topCache else ui.topApps
                 when {
@@ -207,5 +225,37 @@ fun OverviewScreen() {
                 }
             },
         )
+    }
+}
+
+private enum class TopList { MEMORY, CPU, CACHE }
+
+/** Every process that loads the processor, apps and the system's own (logd, kworker…), share of all cores. */
+@Composable
+private fun CpuList(ui: OverviewUi, full: Boolean) {
+    val pic = ui.cpu
+    when {
+        !full -> Text(tr("Доступно в полном режиме", "Available in full mode"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        pic == null -> Text(tr("Загрузка…", "Loading…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+            pic.top.forEach { p ->
+                Row(Modifier.fillMaxWidth()) {
+                    val name = p.packageName?.let { ui.cpuLabels[it] ?: if (it == "android") tr("Система Android", "Android System") else it }
+                        ?: tr("${p.name} (служба системы)", "${p.name} (system process)")
+                    Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Formatters.percent(p.percent))
+                }
+            }
+            pic.total?.let { t ->
+                Text(
+                    tr(
+                        "Всего ${Formatters.percent(t.total)}: программы ${Formatters.percent(t.user)}, ядро системы ${Formatters.percent(t.kernel)}, ожидание накопителя ${Formatters.percent(t.iowait)}. Среднее за последние полминуты; плитка вверху — за 2 секунды, поэтому скачет.",
+                        "Total ${Formatters.percent(t.total)}: programs ${Formatters.percent(t.user)}, system kernel ${Formatters.percent(t.kernel)}, waiting for storage ${Formatters.percent(t.iowait)}. Average over the last half minute; the tile above covers 2 seconds, so it jumps.",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
+        }
     }
 }

@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 data class OverviewUi(
     val topApps: List<AppInfo> = emptyList(),
     val topCache: List<AppInfo> = emptyList(),
+    /** «Процессор» list: label → share of the whole processor. Null until loaded. */
+    val cpu: app.mcleaner.data.CpuPicture? = null,
+    val cpuLabels: Map<String, String> = emptyMap(),
     val loaded: Boolean = false,
     val candidates: Int = 0,
     /** Full mode: running apps «Ускорить» would stop, biggest first. */
@@ -75,6 +78,13 @@ class OverviewViewModel(private val c: AppContainer) : ViewModel() {
             val topCache = apps.filter { (it.cacheBytes ?: 0) > 0 }.sortedByDescending { it.cacheBytes }.take(TOP)
             _ui.value = _ui.value.copy(topApps = top, topCache = topCache, candidates = candidates, loaded = true, toStop = toStop, kept = kept, busyKnown = ctx.busyKnown)
         }.also { job -> job.invokeOnCompletion { if (refreshAgain) viewModelScope.launch { refresh() } } }
+    }
+
+    /** Called every few seconds while the «Процессор» list is shown. */
+    suspend fun loadCpu() {
+        val pic = c.apps.cpuPicture(TOP) ?: return
+        val labels = _ui.value.cpuLabels.ifEmpty { c.apps.installedApps().associate { it.packageName to it.label } }
+        _ui.value = _ui.value.copy(cpu = pic, cpuLabels = labels)
     }
 
     fun boost() {

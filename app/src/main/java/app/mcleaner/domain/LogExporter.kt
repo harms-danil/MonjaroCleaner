@@ -121,6 +121,8 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
         val SNAPSHOTS = listOf(
             "crashes.txt" to "logcat -d -b crash -v threadtime 2>&1 | tail -c 100000",
             "meminfo.txt" to "${app.mcleaner.core.parse.DumpsysMeminfoParser.COMMAND} 2>&1 | tail -n 80",
+            // Which cores are on, and who loads them (apps, daemons, kernel threads), per core.
+            "cpu.txt" to "echo online: \$(cat /sys/devices/system/cpu/online) present: \$(cat /sys/devices/system/cpu/present); dumpsys cpuinfo 2>&1 | head -n 60",
             "diskstats.txt" to "dumpsys diskstats 2>&1 | head -n 40",
             "running.txt" to "dumpsys activity recents 2>&1 | grep -E 'Recent #|realActivity' | head -n 80",
             "props.txt" to "getprop | grep -E 'ro\\.(build|product|hardware|board|vendor)' | head -n 120",

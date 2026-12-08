@@ -26,6 +26,8 @@ import app.mcleaner.privileged.shellQuote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+data class CpuPicture(val top: List<app.mcleaner.core.parse.ProcessCpu>, val total: app.mcleaner.core.parse.CpuTotal?)
+
 class AppsRepository(private val context: Context, private val privileged: Privileged) {
 
     private val pm: PackageManager = context.packageManager
@@ -65,6 +67,16 @@ class AppsRepository(private val context: Context, private val privileged: Privi
             return@withLock null
         }
         DumpsysMeminfoParser.parse(r.out, packages).associate { it.packageName to it.pssKb }.also { pssCache = now to it }
+    }
+
+    /** Who loads the processor now (all processes, not only apps) and the system total; null without Shizuku. */
+    suspend fun cpuPicture(limit: Int): CpuPicture? = withContext(Dispatchers.IO) {
+        if (!privileged.isAvailable) return@withContext null
+        val r = privileged.exec("dumpsys cpuinfo")
+        if (!r.ok) return@withContext null
+        @Suppress("DEPRECATION")
+        val installed = pm.getInstalledApplications(0).map { it.packageName }.toSet() + "android"
+        CpuPicture(CpuInfoParser.topProcesses(r.out, installed, cores, limit), CpuInfoParser.total(r.out))
     }
 
     /** Packages with a process right now, from `ps` (fast). Null without Shizuku or if ps failed. */

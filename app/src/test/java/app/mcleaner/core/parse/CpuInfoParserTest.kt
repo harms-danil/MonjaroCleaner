@@ -54,4 +54,39 @@ class CpuInfoParserTest {
         assertEquals(2, CpuInfoParser.coreCount(null, fallback = 2))
         assertEquals(2, CpuInfoParser.coreCount("garbage", fallback = 2))
     }
+
+    private val unit = """
+        Load: 6.1 / 6.3 / 6.2
+        CPU usage from 30123ms to 10456ms ago (2026-12-08 18:10:01.000 to 2026-12-08 18:10:20.667):
+          120% 412/logd: 40% user + 80% kernel
+          58% 3001/com.ecarx.gmc: 50% user + 8% kernel
+          35% 3002/dd.monjaro.screensaver: 30% user + 5% kernel
+          16% 3003/dd.monjaro.screensaver:render: 15% user + 1% kernel
+          20% 1600/system_server: 12% user + 8% kernel
+          9% 120/kworker/u16:2: 0% user + 9% kernel
+          7% 121/kworker/u16:5: 0% user + 7% kernel
+          4% 88/irq/123-qcom-dma: 0% user + 4% kernel
+        41% TOTAL: 18% user + 20% kernel + 1.5% iowait + 0.8% irq + 0.7% softirq
+    """.trimIndent()
+
+    @Test
+    fun `top processes include native daemons and kernel threads, apps grouped by package`() {
+        val top = CpuInfoParser.topProcesses(unit, setOf("com.ecarx.gmc", "dd.monjaro.screensaver", "android"), cores = 8, limit = 5)
+        assertEquals(
+            listOf(
+                ProcessCpu("logd", null, 15.0),
+                ProcessCpu("com.ecarx.gmc", "com.ecarx.gmc", 7.3),
+                ProcessCpu("dd.monjaro.screensaver", "dd.monjaro.screensaver", 6.4),
+                ProcessCpu("android", "android", 2.5),
+                ProcessCpu("kworker", null, 2.0),
+            ),
+            top,
+        )
+    }
+
+    @Test
+    fun `total line split into user and kernel`() {
+        assertEquals(CpuTotal(total = 41.0, user = 18.0, kernel = 20.0, iowait = 1.5), CpuInfoParser.total(unit))
+        assertEquals(null, CpuInfoParser.total("Permission Denial"))
+    }
 }

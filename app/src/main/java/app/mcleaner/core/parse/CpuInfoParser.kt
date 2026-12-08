@@ -4,6 +4,12 @@ package app.mcleaner.core.parse
  * `dumpsys cpuinfo`: each process's average CPU over the last minute or two (the system keeps this window).
  * Steadier for sorting than one `top` frame. Processes `pkg:name` count towards `pkg`; system_server is "android".
  */
+/** A process (or all processes of one app) and its share of the whole processor, in percent. */
+data class ProcessCpu(val name: String, val packageName: String?, val percent: Double)
+
+/** The `TOTAL` line of `dumpsys cpuinfo`: already a share of the whole processor. */
+data class CpuTotal(val total: Double, val user: Double, val kernel: Double, val iowait: Double)
+
 object CpuInfoParser {
     private val line = Regex("""^\s*[+-]?([\d.]+)% \d+/([^:\s]+(?::[^:\s]+)?): """)
 
@@ -23,6 +29,35 @@ object CpuInfoParser {
         }
         val n = cores.coerceAtLeast(1)
         return result.mapValues { (_, pct) -> Math.round(pct / n * 10) / 10.0 }
+    }
+
+    /**
+     * Who loads the processor: apps (sub-processes summed per package, system_server as «android») and also native
+     * daemons and kernel threads (`logd`, `surfaceflinger`, `kworker/…` grouped as `kworker`), which no app list shows.
+     */
+    fun topProcesses(out: String, installed: Set<String>, cores: Int, limit: Int): List<ProcessCpu> {
+        val sums = LinkedHashMap<Pair<String, String?>, Double>()
+        for (raw in out.lineSequence()) {
+            val m = line.find(raw) ?: continue
+            val process = m.groupValues[2]
+            val pct = m.groupValues[1].toDoubleOrNull() ?: continue
+            val base = if (process == "system_server") "android" else process.substringBefore(':')
+            val key = if (base in installed) base to base else process.substringBefore('/').substringBefore(':') to null
+            sums[key] = (sums[key] ?: 0.0) + pct
+        }
+        val n = cores.coerceAtLeast(1)
+        return sums.map { (k, pct) -> ProcessCpu(k.first, k.second, Math.round(pct / n * 10) / 10.0) }
+            .filter { it.percent > 0 }
+            .sortedByDescending { it.percent }
+            .take(limit)
+    }
+
+    private val totalLine = Regex("""^\s*([\d.]+)% TOTAL: (.*)$""")
+
+    fun total(out: String): CpuTotal? {
+        val m = out.lineSequence().firstNotNullOfOrNull { totalLine.find(it) } ?: return null
+        fun part(name: String) = Regex("""([\d.]+)% $name""").find(m.groupValues[2])?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+        return CpuTotal(m.groupValues[1].toDoubleOrNull() ?: return null, part("user"), part("kernel"), part("iowait"))
     }
 
     /** `/sys/devices/system/cpu/present` («0-7», «0-3,6») → number of cores; [fallback] if unreadable. */
