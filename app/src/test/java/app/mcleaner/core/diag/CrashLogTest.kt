@@ -58,4 +58,16 @@ class CrashLogTest {
         assertEquals(CrashKind.ANR, CrashLog.kind("system_app_anr"))
         assertEquals(CrashKind.NATIVE, CrashLog.kind("data_app_native_crash"))
     }
+
+    @Test
+    fun `app native crash is not counted twice`() {
+        val twice = """
+            2026-12-11 10:00:00 data_app_native_crash (text, 500 bytes)
+            Process: com.foo
+            Package: com.foo v1 (1)
+            2026-12-11 10:00:01 SYSTEM_TOMBSTONE (text, 9000 bytes)
+            pid: 900, tid: 900, name: com.foo  >>> com.foo <<<
+        """.trimIndent()
+        assertEquals(listOf(1), CrashLog.group(CrashLog.parseList(twice)).map { it.count })
+    }
 }

@@ -44,6 +44,9 @@ object CrashLog {
         fun flush() {
             val h = head ?: return
             val name = process ?: pkg ?: return
+            // An app's native crash is also written as *_native_crash by the activity manager: keep tombstones of
+            // native services (a path) only, or the same crash counts twice.
+            if (h.groupValues[3] == "SYSTEM_TOMBSTONE" && !name.startsWith("/")) return
             result += CrashEntry(h.groupValues[1], h.groupValues[2], h.groupValues[3], name, pkg)
         }
         for (line in out.lineSequence()) {
