@@ -27,4 +27,17 @@ class CpuLoadTest {
             CpuSnapshot(CpuTimes(0, 0), listOf(CpuTimes(150, 300), CpuTimes(200, 300)), emptyList(), emptyMap()),
         ),
     )
+
+    @Test
+    fun `threads sorted with core`() {
+        val a = CpuSnapshot(CpuTimes(0, 1000), emptyList(), emptyList(), emptyMap(), listOf(ProcSample(7, "Map", 10, 1, 2), ProcSample(8, "Net", 10, 1, 0)))
+        val b = a.copy(total = CpuTimes(0, 1800), threads = listOf(ProcSample(8, "Net", 18, 1, 0), ProcSample(7, "Map", 90, 1, 5)))
+        assertEquals(listOf(ThreadLoad(7, "Map", 10.0, 5), ThreadLoad(8, "Net", 1.0, 0)), CpuLoad.threads(a, b))
+    }
+
+    @Test
+    fun `app load per core capped`() = assertEquals(
+        listOf(8.0, 0.0, 100.0, 0.0),
+        CpuLoad.appCores(listOf(ThreadLoad(1, "a", 2.0, 0), ThreadLoad(2, "b", 20.0, 2), ThreadLoad(3, "c", 15.0, 2)), 4),
+    )
 }
