@@ -36,6 +36,20 @@ object DiagActions {
 }
 
 object DiagLabels {
+    /** Fixed Android ids (android_filesystem_config.h) that show up in netstats. */
+    private fun systemUidNames() = mapOf(
+        0 to "root",
+        1001 to tr("телефония", "telephony"),
+        1002 to "Bluetooth",
+        1013 to tr("медиа", "media"),
+        1020 to tr("поиск устройств в сети", "network device discovery"),
+        1021 to "GPS",
+        1041 to tr("звук", "audio"),
+        1051 to "DNS",
+        1052 to tr("DNS для раздачи", "tethering DNS"),
+        2000 to tr("оболочка (ADB, Shizuku)", "shell (ADB, Shizuku)"),
+    )
+
     fun row(key: RowKey, labelOf: (String) -> String?): String = when (key) {
         RowKey.Kernel -> tr("Ядро системы", "System kernel")
         RowKey.AndroidSystem -> tr("Система Android", "Android system")
@@ -46,7 +60,10 @@ object DiagLabels {
     fun traffic(row: TrafficRow, labelOf: (String) -> String?): String = when {
         row.uid == Traffic.UID_REMOVED -> tr("Удалённые приложения", "Removed apps")
         row.uid == Traffic.UID_TETHERING -> tr("Раздача интернета", "Tethering")
-        row.uid in 0 until 10000 -> tr("Система Android и приложения машины", "Android system and car apps")
+        // UID 1000 is where GMC and the ECARX apps run along with system_server.
+        row.uid == 1000 -> tr("Система Android и приложения машины", "Android system and car apps")
+        row.uid in 0 until 10000 -> systemUidNames()[row.uid]?.let { tr("Системная служба: $it", "System service: $it") }
+            ?: tr("Системная служба (UID ${row.uid})", "System service (UID ${row.uid})")
         row.packages.isEmpty() -> "UID ${row.uid}"
         else -> {
             val first = labelOf(row.packages.first()) ?: row.packages.first()

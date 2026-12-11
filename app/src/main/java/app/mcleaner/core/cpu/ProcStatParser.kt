@@ -34,8 +34,8 @@ object PsNames {
         .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.let { it to m.groupValues[2] } }.toMap()
 }
 
-/** `cpuinfo_max_freq` of each core, one line each (kHz, or «-» when unreadable) → MHz. */
+/** `cpuinfo_max_freq` of each core, one line each (kHz, or «-» when unreadable) → MHz; 0 (emulators report «2») → null. */
 object CpuFreq {
     fun parseMhz(text: String): List<Int?> = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
-        .map { it.toLongOrNull()?.let { khz -> (khz / 1000).toInt() } }.toList()
+        .map { it.toLongOrNull()?.let { khz -> (khz / 1000).toInt() }?.takeIf { mhz -> mhz > 0 } }.toList()
 }

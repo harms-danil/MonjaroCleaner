@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.model.AppInfo
@@ -87,21 +88,65 @@ fun DiagnosticsScreen() {
     }
     val labelOf: (String) -> String = { pkg -> ui.apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
 
+    val tabs = containerViewModel { DiagTabsViewModel(it) }
+    val tab by tabs.tab.collectAsStateWithLifecycle()
+    LifecycleStartEffect(Unit) {
+        tabs.screenVisible(true)
+        onStopOrDispose { tabs.screenVisible(false) }
+    }
+
     Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DiagChip(tab == DiagTab.APPS, tr("Приложения", "Apps")) { tabs.setTab(DiagTab.APPS) }
+                DiagChip(tab == DiagTab.CPU, tr("Процессор", "CPU")) { tabs.setTab(DiagTab.CPU) }
+                DiagChip(tab == DiagTab.TRAFFIC, tr("Трафик", "Traffic")) { tabs.setTab(DiagTab.TRAFFIC) }
+                DiagChip(tab == DiagTab.CRASHES, tr("Сбои", "Crashes")) { tabs.setTab(DiagTab.CRASHES) }
+            }
+            Box(Modifier.weight(1f)) {
+                when {
+                    tab == DiagTab.APPS -> AppsTab(vm, full, query, { query = it }, sort, { sort = it }, reports, labelOf)
+                    !full -> DiagCard(Modifier.fillMaxSize()) { DiagHint(tr("Диагностике нужен Shizuku.", "Diagnostics needs Shizuku.")) }
+                    tab == DiagTab.CPU -> CpuTab(tabs, vm)
+                    tab == DiagTab.TRAFFIC -> TrafficTab(tabs, vm)
+                    tab == DiagTab.CRASHES -> CrashesTab(tabs, vm)
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+
+    DiagDialogs(vm)
+}
+
+/** «Приложения»: the screen as it was before the tabs — pick an app to diagnose, newest saved reports. */
+@Composable
+private fun AppsTab(
+    vm: AppsViewModel,
+    full: Boolean,
+    query: String,
+    onQuery: (String) -> Unit,
+    sort: DiagSort,
+    onSort: (DiagSort) -> Unit,
+    reports: List<app.mcleaner.domain.DiagReports.Report>,
+    labelOf: (String) -> String,
+) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    run {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // Left: the app to diagnose.
-            Card(Modifier.weight(1f).fillMaxHeight()) {
-                Title(tr("Проверить приложение", "Check an app"))
-                SearchField(query, { query = it }, Modifier.fillMaxWidth())
+            DiagCard(Modifier.weight(1f).fillMaxHeight()) {
+                DiagTitle(tr("Проверить приложение", "Check an app"))
+                SearchField(query, onQuery, Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(sort == DiagSort.CPU, { sort = DiagSort.CPU }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp))
-                    FilterChip(sort == DiagSort.NAME, { sort = DiagSort.NAME }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(sort == DiagSort.CPU, { onSort(DiagSort.CPU) }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(sort == DiagSort.NAME, { onSort(DiagSort.NAME) }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
                 }
                 val shown = remember(ui.apps, query, sort) { DiagAppList.shown(ui.apps, query, sort) }
                 when {
-                    !full -> Hint(tr("Диагностике нужен Shizuku.", "Diagnostics needs Shizuku."))
-                    ui.loading && ui.apps.isEmpty() -> Hint(tr("Загружаю список приложений…", "Loading apps…"))
-                    shown.isEmpty() -> Hint(tr("Ничего не найдено", "Nothing found"))
+                    !full -> DiagHint(tr("Диагностике нужен Shizuku.", "Diagnostics needs Shizuku."))
+                    ui.loading && ui.apps.isEmpty() -> DiagHint(tr("Загружаю список приложений…", "Loading apps…"))
+                    shown.isEmpty() -> DiagHint(tr("Ничего не найдено", "Nothing found"))
                     else -> {
                         val listState = rememberLazyListState()
                         LaunchedEffect(sort, query) { listState.scrollToItem(0) }
@@ -112,9 +157,9 @@ fun DiagnosticsScreen() {
                 }
             }
             // Right: reports saved before.
-            Card(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                Title(tr("Недавние отчёты", "Recent reports"))
-                if (reports.isEmpty()) Hint(tr("Пока нет. Отчёт сохраняется в /sdcard/MCleaner/diag после каждой диагностики.", "None yet. A report goes to /sdcard/MCleaner/diag after each diagnosis."))
+            DiagCard(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                DiagTitle(tr("Недавние отчёты", "Recent reports"))
+                if (reports.isEmpty()) DiagHint(tr("Пока нет. Отчёт сохраняется в /sdcard/MCleaner/diag после каждой диагностики.", "None yet. A report goes to /sdcard/MCleaner/diag after each diagnosis."))
                 reports.forEach { r ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { vm.openReport(r) }.heightIn(min = MinTouch).padding(horizontal = 4.dp),
@@ -126,25 +171,8 @@ fun DiagnosticsScreen() {
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
-
-    DiagDialogs(vm)
 }
-
-@Composable
-private fun Card(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
-}
-
-@Composable
-private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-
-@Composable
-private fun Hint(text: String) = Text(text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun AppPick(app: AppInfo, loadIcon: suspend (String) -> ImageBitmap?, onClick: () -> Unit) {

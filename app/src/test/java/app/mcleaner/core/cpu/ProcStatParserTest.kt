@@ -26,4 +26,7 @@ class ProcStatParserTest {
 
     @Test
     fun `max freq in MHz`() = assertEquals(listOf(1785, null, 2419), CpuFreq.parseMhz("1785600\n-\n2419200\n"))
+
+    @Test
+    fun `zero frequency means unknown`() = assertEquals(listOf(null), CpuFreq.parseMhz("0\n2\n").distinct())
 }

@@ -59,4 +59,13 @@ class DiagActionsTest {
         assertEquals("Бета", DiagLabels.traffic(TrafficRow(10051, listOf("b"), 1), labelOf))
         assertEquals("UID 10052", DiagLabels.traffic(TrafficRow(10052, emptyList(), 1), labelOf))
     }
+
+    @Test
+    fun `other system uids are named services`() {
+        val none = { _: String -> null }
+        assertEquals("Системная служба: DNS", DiagLabels.traffic(TrafficRow(1051, emptyList(), 1), none))
+        assertEquals("Системная служба: root", DiagLabels.traffic(TrafficRow(0, emptyList(), 1), none))
+        assertEquals("Системная служба: оболочка (ADB, Shizuku)", DiagLabels.traffic(TrafficRow(2000, emptyList(), 1), none))
+        assertEquals("Системная служба (UID 1099)", DiagLabels.traffic(TrafficRow(1099, emptyList(), 1), none))
+    }
 }
