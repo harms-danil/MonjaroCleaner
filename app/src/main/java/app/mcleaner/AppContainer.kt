@@ -85,9 +85,6 @@ class AppContainer(context: Context) {
     }
 
     val diagnostics by lazy { app.mcleaner.domain.AppDiagnostics(appContext, shizuku) }
-    val folderTests by lazy {
-        app.mcleaner.domain.FolderTests(shizuku, { settings.current().folderTests }, settings::addFolderTest, settings::removeFolderTest)
-    }
     val logExporter by lazy { app.mcleaner.domain.LogExporter(this, (appContext as MCleanerApp).logSink) }
 
     /** Journal: state changes of Shizuku, updates and settings, as they happen. */

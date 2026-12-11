@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import app.mcleaner.core.diag.FolderTestRecord
 import app.mcleaner.core.update.BackupData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -38,15 +37,13 @@ data class Settings(
     val lastMaintenanceMs: Long? = null,
     /** «Автозапуск» off: MCleaner keeps these apps force-stopped, so they get no start signals. */
     val noAutostart: Set<String> = emptySet(),
-    /** Running «Проверка без папки», oldest first. */
-    val folderTests: List<FolderTestRecord> = emptyList(),
 ) {
     fun toBackup() = BackupData(
         whitelist = whitelist, frozen = frozen, autoBoost = autoBoost, stopGoogle = stopGoogle,
         scheduleMinutes = scheduleMinutes, lowMemoryAlert = lowMemoryAlert, lowMemoryPercent = lowMemoryPercent,
         shizukuAutostart = shizukuAutostart, keepRunning = keepRunning,
         gentleTrim = gentleTrim, noBackground = noBackground, weeklyMaintenance = weeklyMaintenance,
-        noAutostart = noAutostart, folderTests = folderTests,
+        noAutostart = noAutostart,
     )
 }
 
@@ -102,29 +99,11 @@ class SettingsStore(private val context: Context) {
         p[NO_AUTOSTART] = if (off) cur + pkg else cur - pkg
     }
 
-    /** Recorded before the folder is renamed, so a crash mid-way still leaves a way back. */
-    // Plain edits, not [userEdit]: a folder action before the backup could be read must not mark the install
-    // initialized, or a running test's record kept only in settings.json would never be merged.
-    suspend fun addFolderTest(r: FolderTestRecord) = context.dataStore.edit { p ->
-        p[FOLDER_TESTS] = (p[FOLDER_TESTS] ?: emptySet()) + r.encode()
-    }
-
-    suspend fun removeFolderTest(r: FolderTestRecord) = context.dataStore.edit { p ->
-        p[FOLDER_TESTS] = (p[FOLDER_TESTS] ?: emptySet()).filterNot { FolderTestRecord.decode(it)?.backup == r.backup }.toSet()
-    }
-
-    /** Records from a backup are added, never replace: a running test on this unit must not be forgotten. */
-    private fun MutablePreferences.mergeFolderTests(d: BackupData) {
-        val known = (this[FOLDER_TESTS] ?: emptySet()).mapNotNull(FolderTestRecord::decode).map { it.backup }.toSet()
-        val added = d.folderTests.filter { it.backup !in known }.map { it.copy(fromBackup = true).encode() }
-        if (added.isNotEmpty()) this[FOLDER_TESTS] = (this[FOLDER_TESTS] ?: emptySet()) + added
-    }
-
     suspend fun setLastMaintenance(ms: Long) = context.dataStore.edit { it[LAST_MAINT] = ms }
 
     /**
-     * Import from a file (another car or an older export). The frozen list and folder tests are not applied:
-     * they describe that particular head unit (and an old copy may list a test that has long ended).
+     * Import from a file (another car or an older export). The frozen list is not applied: it describes that
+     * particular head unit.
      */
     suspend fun applyImport(d: BackupData) = context.dataStore.edit { p ->
         p[WHITELIST] = d.whitelist
@@ -172,7 +151,6 @@ class SettingsStore(private val context: Context) {
                 p[NO_BACKGROUND] = backup.noBackground
                 p[WEEKLY_MAINT] = backup.weeklyMaintenance
                 p[NO_AUTOSTART] = backup.noAutostart
-                p.mergeFolderTests(backup)
             }
             p[INITIALIZED] = true
         }
@@ -197,8 +175,6 @@ class SettingsStore(private val context: Context) {
         weeklyMaintenance = this[WEEKLY_MAINT] ?: false,
         lastMaintenanceMs = this[LAST_MAINT],
         noAutostart = this[NO_AUTOSTART] ?: emptySet(),
-        folderTests = (this[FOLDER_TESTS] ?: emptySet()).mapNotNull(FolderTestRecord::decode)
-            .distinctBy { it.backup }.sortedBy { it.startedAt },
     )
 
     companion object {
@@ -230,6 +206,5 @@ class SettingsStore(private val context: Context) {
         private val WEEKLY_MAINT = booleanPreferencesKey("weekly_maintenance")
         private val LAST_MAINT = longPreferencesKey("last_maintenance")
         private val NO_AUTOSTART = stringSetPreferencesKey("no_autostart")
-        private val FOLDER_TESTS = stringSetPreferencesKey("folder_tests")
     }
 }

@@ -45,10 +45,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -125,7 +121,6 @@ fun AppsScreen() {
                     SystemScreens.usageAccess(context)
                 }
             }
-            RunningFolderTests(vm) { pkg -> ui.apps.firstOrNull { it.packageName == pkg }?.label ?: pkg }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Spacer(Modifier.width(52.dp))
                 Header(tr("Приложение", "App"), Modifier.weight(1f))
@@ -230,67 +225,17 @@ fun AppsScreen() {
     DiagDialogs(vm)
 }
 
-/** The app «Диагностика» dialog and the restore confirmation: on the apps screen and on the «Диагностика» screen. */
+/** The app «Диагностика» dialog and its reports: on the apps screen and on the «Диагностика» screen. */
 @Composable
 fun DiagDialogs(vm: AppsViewModel) {
     val diag by vm.diag.collectAsStateWithLifecycle()
-    val folderTests by vm.folderTests.collectAsStateWithLifecycle()
-    val copyMissing by vm.copyMissing.collectAsStateWithLifecycle()
-    val confirm by vm.restoreConfirm.collectAsStateWithLifecycle()
-    confirm?.let { RestoreConfirmDialog(it, onConfirm = { vm.restoreFolderTest(it.record, confirmed = true) }, onCancel = vm::cancelRestoreConfirm) }
     var sharing by remember { mutableStateOf<app.mcleaner.domain.DiagReports.Report?>(null) }
     val save = rememberReportSaver()
     val reportActions = ReportActions(vm::runDiagnosis, vm::openReport, { sharing = it }, save)
-    diag?.let { DiagnosticsDialog(
-            it, folderTests, vm::closeDiag,
-            FolderActions(vm::startFolderTest, vm::restoreFolderTest, vm::forgetFolderTest, vm::deleteLeftover, vm::rebootUnit, copyMissing),
-            reportActions,
-        ) }
+    diag?.let { DiagnosticsDialog(it, vm::closeDiag, reportActions) }
     val open by vm.openReport.collectAsStateWithLifecycle()
     open?.let { ReportViewer(it, labelOf = { pkg -> vm.ui.value.apps.firstOrNull { a -> a.packageName == pkg }?.label ?: pkg }, onClose = vm::closeReport, actions = reportActions) }
     sharing?.let { r -> ReportShareDialog(r) { sharing = null } }
-}
-
-/** Running tests with «Вернуть папку» (and «Забыть проверку…» when the copy is gone). */
-@Composable
-fun RunningFolderTests(vm: AppsViewModel, labelOf: (String) -> String) {
-    val runningTests by vm.folderTests.collectAsStateWithLifecycle()
-    val missing by vm.copyMissing.collectAsStateWithLifecycle()
-    val measuring by vm.measuring.collectAsStateWithLifecycle()
-    var forgetting by remember { mutableStateOf<app.mcleaner.core.diag.FolderTestRecord?>(null) }
-    runningTests.forEach { t ->
-        FolderTestBanner(
-            tr("Идёт проверка без папки: ${labelOf(t.packageName)}. Папка ${t.original} переименована.", "Test without the folder: ${labelOf(t.packageName)}. ${t.original} is renamed."),
-            measuring = measuring == t.backup,
-            canForget = t.backup in missing,
-            onRestore = { vm.restoreFolderTest(t) },
-            onForget = { forgetting = t },
-        )
-    }
-    forgetting?.let { t -> ForgetTestDialog(t, onConfirm = { forgetting = null; vm.forgetFolderTest(t) }, onCancel = { forgetting = null }) }
-}
-
-/** A running «Проверка без папки» on the apps screen: put the folder back, or forget a test whose copy is gone. */
-@Composable
-private fun FolderTestBanner(text: String, measuring: Boolean, canForget: Boolean, onRestore: () -> Unit, onForget: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, modifier = Modifier.weight(1f))
-        if (canForget) {
-            Spacer(Modifier.width(12.dp))
-            TextButton(onClick = onForget, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Забыть проверку…", "Forget the test…")) }
-        }
-        Spacer(Modifier.width(12.dp))
-        Button(onClick = onRestore, enabled = !measuring, modifier = Modifier.heightIn(min = MinTouch)) {
-            Text(if (measuring) tr("Измеряю…", "Measuring…") else tr("Вернуть папку", "Put it back"))
-        }
-    }
 }
 
 @Composable
@@ -352,33 +297,3 @@ private fun AppRow(
 }
 
 private val ACTION_WIDTH = 120.dp
-
-/** A test that came back from settings.json (a reinstall): the user sees both folders before anything moves. */
-@Composable
-private fun RestoreConfirmDialog(c: AppsViewModel.RestoreConfirm, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    fun describe(l: app.mcleaner.domain.FolderTests.Lookup) = when (l) {
-        is app.mcleaner.domain.FolderTests.Lookup.Found -> FolderText.contents(l.folder)
-        app.mcleaner.domain.FolderTests.Lookup.None -> tr("нет", "none")
-        app.mcleaner.domain.FolderTests.Lookup.Failed -> tr("не удалось посчитать", "could not count")
-    }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(tr("Вернуть папку из старой проверки?", "Restore the folder of an earlier test?")) },
-        text = {
-            Text(
-                tr(
-                    "Эту проверку MCleaner узнал из копии настроек после переустановки. Сравните:\n\n" +
-                        "Копия ${c.record.backup}: ${describe(c.copy)}\n" +
-                        "Сейчас ${c.record.original}: ${describe(c.current)}\n\n" +
-                        "Копия станет папкой приложения, а нынешняя папка сохранится рядом как …mcleaner-new-…",
-                    "MCleaner learned about this test from the settings backup after a reinstall. Compare:\n\n" +
-                        "Copy ${c.record.backup}: ${describe(c.copy)}\n" +
-                        "Now ${c.record.original}: ${describe(c.current)}\n\n" +
-                        "The copy becomes the app's folder; the current one is kept next to it as …mcleaner-new-…",
-                ),
-            )
-        },
-        confirmButton = { androidx.compose.material3.Button(onClick = onConfirm, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Вернуть", "Restore")) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Отмена", "Cancel")) } },
-    )
-}

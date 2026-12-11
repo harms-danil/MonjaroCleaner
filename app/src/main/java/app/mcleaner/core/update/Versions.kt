@@ -1,7 +1,5 @@
 package app.mcleaner.core.update
 
-import app.mcleaner.core.diag.FolderTest
-import app.mcleaner.core.diag.FolderTestRecord
 import app.mcleaner.privileged.shellQuote
 import org.json.JSONArray
 import org.json.JSONException
@@ -71,8 +69,6 @@ data class BackupData(
     /** Added in 1.12.0: [app.mcleaner.core.i18n.Language] and [app.mcleaner.data.ThemeMode] names; null = keep. */
     val language: String? = null,
     val theme: String? = null,
-    /** Added in 1.12.0: running «Проверка без папки», so a reinstall still knows where the original folder went. */
-    val folderTests: List<FolderTestRecord> = emptyList(),
 )
 
 object SettingsBackup {
@@ -99,9 +95,6 @@ object SettingsBackup {
         .apply {
             d.language?.let { put("language", it) }
             d.theme?.let { put("theme", it) }
-            put("folderTests", JSONArray(d.folderTests.map { r ->
-                JSONObject().put("package", r.packageName).put("original", r.original).put("backup", r.backup).put("startedAt", r.startedAt)
-            }))
         }
         .toString(2)
 
@@ -126,7 +119,6 @@ object SettingsBackup {
                 noAutostart = if (o.has("noAutostart")) o.packages("noAutostart") else emptySet(),
                 language = o.optString("language").takeIf { it in LANGUAGES },
                 theme = o.optString("theme").takeIf { it in THEMES },
-                folderTests = o.folderTests(),
             )
         }
     } catch (_: JSONException) {
@@ -135,16 +127,6 @@ object SettingsBackup {
 
     private val LANGUAGES = setOf("RU", "EN")
     private val THEMES = setOf("SYSTEM", "LIGHT", "DARK")
-
-    /** Only records [FolderTest.valid] accepts: the file is writable by other apps, and these paths get renamed. */
-    private fun JSONObject.folderTests(): List<FolderTestRecord> {
-        val a = optJSONArray("folderTests") ?: return emptyList()
-        return (0 until minOf(a.length(), 20)).mapNotNull { i ->
-            val r = a.optJSONObject(i) ?: return@mapNotNull null
-            FolderTestRecord(r.optString("package"), r.optString("original"), r.optString("backup"), r.optLong("startedAt"))
-                .takeIf { it.packageName.length <= 255 && packageName.matches(it.packageName) && FolderTest.valid(it) }
-        }.distinctBy { it.backup }
-    }
 
     private val packageName = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
 
