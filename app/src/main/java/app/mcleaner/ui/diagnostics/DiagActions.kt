@@ -25,6 +25,9 @@ object DiagActions {
     /** GMC: stopping it turns off the steering-wheel buttons. */
     const val GMC = "com.logstas.myregion"
 
+    /** In «Сейчас» a row exists only while the app uses the CPU; an idle app can still be running. */
+    fun cpuRunning(inRows: Boolean, app: AppInfo?): Boolean = inRows || app?.isRunning == true
+
     fun stopButton(app: AppInfo?, running: Boolean, selfPackage: String, whitelist: Set<String>): StopButton = when {
         app == null -> StopButton.Hidden(null)
         app.packageName == GMC -> StopButton.Hidden(tr("Остановка отключает кнопки на руле", "Stopping it disables the steering-wheel buttons"))
@@ -36,6 +39,18 @@ object DiagActions {
 }
 
 object DiagLabels {
+    /** Right-pane explanation for a traffic row that is not one app; null for a plain app. */
+    fun trafficNote(row: TrafficRow): String? = when {
+        row.uid == Traffic.UID_REMOVED -> tr("Трафик приложений, которые уже удалены.", "Traffic of apps that have been removed.")
+        row.uid == Traffic.UID_TETHERING -> tr("Трафик устройств, которым магнитола раздаёт интернет.", "Traffic of devices the head unit shares its connection with.")
+        row.shared && row.packages.isEmpty() -> tr("Это служба Android, а не приложение.", "This is an Android service, not an app.")
+        row.shared -> tr(
+            "Android считает трафик по номеру пользователя (UID). Эти приложения делят один номер, разделить их нельзя.",
+            "Android counts traffic per user id (UID). These apps share one, so they cannot be split.",
+        )
+        else -> null
+    }
+
     /** Fixed Android ids (android_filesystem_config.h) that show up in netstats. */
     private fun systemUidNames() = mapOf(
         0 to "root",

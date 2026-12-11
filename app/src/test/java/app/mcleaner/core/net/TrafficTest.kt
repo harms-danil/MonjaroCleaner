@@ -57,4 +57,8 @@ class TrafficTest {
     fun `buckets after now are ignored`() =
         // Clock reset to the past: 2026 buckets are «in the future» and must not fill «Сегодня».
         assertTrue("v[\"st\"] <= N" in Traffic.command(1, 2, 3, 4))
+
+    @Test
+    fun `raw export keeps the UID stats section`() =
+        assertTrue("sed -n '/^UID stats:/,/^UID tag stats:/p'" in Traffic.RAW_COMMAND && "head -c 190000" in Traffic.RAW_COMMAND)
 }

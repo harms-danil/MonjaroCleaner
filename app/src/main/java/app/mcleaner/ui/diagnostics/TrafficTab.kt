@@ -70,16 +70,8 @@ internal fun TrafficTab(tabs: DiagTabsViewModel, apps: AppsViewModel) {
             apps = apps,
             modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
-            if (sel != null && sel.shared && sel.packages.isEmpty()) {
-                DiagHint(tr("Это служба Android, а не приложение.", "This is an Android service, not an app."))
-            }
+            if (sel != null) DiagLabels.trafficNote(sel)?.let { DiagHint(it) }
             if (sel != null && sel.shared && sel.packages.isNotEmpty()) {
-                DiagHint(
-                    tr(
-                        "Android считает трафик по номеру пользователя (UID). Эти приложения делят один номер, разделить их нельзя.",
-                        "Android counts traffic per user id (UID). These apps share one, so they cannot be split.",
-                    ),
-                )
                 sel.packages.take(30).forEach { p -> DiagHint((labelOf(p)?.let { "$it · " } ?: "") + p) }
                 if (sel.packages.size > 30) DiagHint(tr("и ещё ${sel.packages.size - 30}", "and ${sel.packages.size - 30} more"))
             }

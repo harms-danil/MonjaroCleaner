@@ -94,10 +94,7 @@ class WakeWatchService : Service() {
                     c.cpuHistory.append(
                         app.mcleaner.core.cpu.CpuHistory.interval(c.startup.bootCount(), SystemClock.elapsedRealtime(), s.durationMs, s.rows, s.cores),
                     )
-                    if (++count % 12 == 0) {
-                        val top = s.rows.take(3).joinToString(", ") { "${it.key.code} ${"%.1f".format(java.util.Locale.ROOT, it.percent)}%" }
-                        L.i("CpuHist", "last 5 min: $top; busiest core ${s.cores.maxOrNull()?.toInt() ?: 0}%")
-                    }
+                    if (++count % 12 == 0) L.i("CpuHist", app.mcleaner.core.cpu.CpuHistory.hourLogLine(c.cpuHistory.load()))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

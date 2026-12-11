@@ -76,7 +76,7 @@ internal fun CpuTab(tabs: DiagTabsViewModel, apps: AppsViewModel) {
         }
         val sel = st.selected
         val selApp = (sel as? RowKey.App)?.let { k -> ui.apps.firstOrNull { it.packageName == k.pkg } }
-        val running = if (live) st.rows.any { it.key == sel } else selApp?.isRunning == true
+        val running = DiagActions.cpuRunning(inRows = live && st.rows.any { it.key == sel }, app = selApp)
         DiagSidePane(
             title = sel?.let { DiagLabels.row(it, labelOf) } ?: tr("Выберите строку слева", "Pick a row on the left"),
             subtitle = when (sel) {

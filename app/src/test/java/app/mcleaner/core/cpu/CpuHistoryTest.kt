@@ -62,4 +62,10 @@ class CpuHistoryTest {
             CpuHistory.exportText(list) { if (it == "a:x") "X" else "Ядро" },
         )
     }
+
+    @Test
+    fun `hour log line covers the last hour`() {
+        val list = (1..12).map { CpuInterval(3, it * fiveMin, fiveMin, if (it <= 6) mapOf("a:x" to 10.0) else mapOf("k" to 1.0), listOf(20.0 + it)) }
+        assertEquals("hour: a:x 5.0%, k 0.5%; busiest core max 32%", CpuHistory.hourLogLine(list))
+    }
 }

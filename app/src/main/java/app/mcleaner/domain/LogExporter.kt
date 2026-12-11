@@ -143,7 +143,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             "diskstats.txt" to "dumpsys diskstats 2>&1 | head -n 40",
             "running.txt" to "dumpsys activity recents 2>&1 | grep -E 'Recent #|realActivity' | head -n 80",
             // «Диагностика → Трафик» is summed on the unit; the raw source lets the summary be checked.
-            "traffic.txt" to "dumpsys netstats --full --uid 2>&1 | tail -c 190000",
+            "traffic.txt" to app.mcleaner.core.net.Traffic.RAW_COMMAND,
             "props.txt" to "getprop | grep -E 'ro\\.(build|product|hardware|board|vendor)' | head -n 120",
         )
     }

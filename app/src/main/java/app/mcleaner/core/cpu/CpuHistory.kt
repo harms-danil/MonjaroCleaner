@@ -118,4 +118,12 @@ object CpuHistory {
             append('\n')
         }
     }
+
+    /** Hourly journal line of the background service: the three busiest rows of the last hour and the busiest core. */
+    fun hourLogLine(list: List<CpuInterval>): String {
+        val w = window(list, CpuPeriod.HOUR, null)
+        val top = summary(w).take(3).joinToString(", ") { "${it.code} ${String.format(java.util.Locale.ROOT, "%.1f", it.avgPercent)}%" }
+        val core = w.flatMap { it.cores }.maxOrNull()?.toInt() ?: 0
+        return "hour: $top; busiest core max $core%"
+    }
 }

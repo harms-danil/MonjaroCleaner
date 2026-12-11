@@ -68,4 +68,20 @@ class DiagActionsTest {
         assertEquals("Системная служба: оболочка (ADB, Shizuku)", DiagLabels.traffic(TrafficRow(2000, emptyList(), 1), none))
         assertEquals("Системная служба (UID 1099)", DiagLabels.traffic(TrafficRow(1099, emptyList(), 1), none))
     }
+
+    @Test
+    fun `idle but running app is not shown as stopped`() {
+        assertTrue(DiagActions.cpuRunning(inRows = false, app = app("ru.yandex.disk")))
+        assertTrue(DiagActions.cpuRunning(inRows = true, app = null))
+        assertEquals(false, DiagActions.cpuRunning(inRows = false, app = app("ru.yandex.disk").copy(isRunning = false)))
+    }
+
+    @Test
+    fun `notes for removed apps tethering and services`() {
+        assertEquals("Трафик приложений, которые уже удалены.", DiagLabels.trafficNote(TrafficRow(Traffic.UID_REMOVED, emptyList(), 1)))
+        assertEquals("Трафик устройств, которым магнитола раздаёт интернет.", DiagLabels.trafficNote(TrafficRow(Traffic.UID_TETHERING, emptyList(), 1)))
+        assertEquals("Это служба Android, а не приложение.", DiagLabels.trafficNote(TrafficRow(1051, emptyList(), 1)))
+        assertTrue(DiagLabels.trafficNote(TrafficRow(1000, listOf("android"), 1))!!.startsWith("Android считает трафик"))
+        assertEquals(null, DiagLabels.trafficNote(TrafficRow(10050, listOf("a"), 1)))
+    }
 }

@@ -22,6 +22,9 @@ object Traffic {
     const val UID_TETHERING = -5
     private const val DAY_S = 86_400L
 
+    /** Raw source for the log export: only the «UID stats» section the tab sums, cut to fit the shell limit. */
+    const val RAW_COMMAND = "dumpsys netstats --full --uid 2>&1 | sed -n '/^UID stats:/,/^UID tag stats:/p' | head -c 190000"
+
     /** Start of today on the unit's clock, 7 and 30 days back; seconds. */
     fun sinceSec(nowMs: Long, zone: TimeZone): Triple<Long, Long, Long> {
         val cal = Calendar.getInstance(zone).apply {
