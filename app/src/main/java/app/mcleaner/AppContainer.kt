@@ -87,6 +87,7 @@ class AppContainer(context: Context) {
 
     /** A fresh meter: each user (the live CPU tab, the background history) keeps its own previous reading. */
     fun newCpuMeter() = app.mcleaner.domain.CpuMeter(shizuku, { apps.installedApps().map { it.packageName }.toSet() }, android.os.SystemClock::elapsedRealtime)
+    val traffic by lazy { app.mcleaner.domain.TrafficReader(shizuku) { uid -> appContext.packageManager.getPackagesForUid(uid)?.toList().orEmpty() } }
     val diagnostics by lazy { app.mcleaner.domain.AppDiagnostics(appContext, shizuku) }
     val logExporter by lazy { app.mcleaner.domain.LogExporter(this, (appContext as MCleanerApp).logSink) }
 
