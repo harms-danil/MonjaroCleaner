@@ -30,4 +30,16 @@ class CpuStatParserTest {
     fun garbage_null() {
         assertNull(CpuStatParser.parse("Permission denied"))
     }
+
+    @Test
+    fun `per core lines in order`() = assertEquals(
+        listOf(CpuTimes(idle = 297911, total = 302695), CpuTimes(idle = 298306, total = 303035)),
+        CpuStatParser.perCore("cpu  4199 440 4704 596113 104 0 170 0 0 0\ncpu0 2102 216 2371 297876 35 0 95 0 0 0\ncpu1 2097 224 2333 298237 69 0 75 0 0 0\nintr 1\n"),
+    )
+
+    @Test
+    fun `offline core keeps numbering`() = assertEquals(
+        listOf(CpuTimes(idle = 4, total = 10), CpuTimes(0, 0), CpuTimes(idle = 5, total = 10)),
+        CpuStatParser.perCore("cpu0 1 1 4 4 0 0 0 0\ncpu2 1 1 3 5 0 0 0 0\n"),
+    )
 }
