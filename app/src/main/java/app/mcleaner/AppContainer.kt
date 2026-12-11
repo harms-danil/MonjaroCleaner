@@ -45,6 +45,7 @@ class AppContainer(context: Context) {
     val folder = MCleanerFolder(appContext, apps::hasAllFilesAccess)
     val updates = UpdateManager(appContext, shizuku, folder)
     val history = HistoryStore(appContext)
+    val cpuHistory = app.mcleaner.data.CpuHistoryStore(java.io.File(appContext.filesDir, "cpu_history.jsonl"))
     val shizukuInstaller = app.mcleaner.privileged.ShizukuInstaller(appContext)
     val adbAutostart = app.mcleaner.privileged.AdbAutostart(appContext)
 

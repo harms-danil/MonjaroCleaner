@@ -77,6 +77,36 @@ class WakeWatchService : Service() {
                 memoryJob = if (s.lowMemoryAlert) scope.launch { watchMemory(s.lowMemoryPercent) } else null
             }
         }
+        scope.launch { recordCpu() }
+    }
+
+    /**
+     * CPU history for «Диагностика → Процессор»: a reading every 5 minutes; the difference of two readings is the exact
+     * average of the interval. Without Shizuku the pair is broken, so the next interval does not swallow the gap.
+     */
+    private suspend fun recordCpu() {
+        val c = (application as MCleanerApp).container
+        val meter = c.newCpuMeter()
+        var count = 0
+        while (scope.isActive) {
+            try {
+                if (!c.shizuku.isAvailable) meter.reset() else meter.sample()?.let { s ->
+                    c.cpuHistory.append(
+                        app.mcleaner.core.cpu.CpuHistory.interval(c.startup.bootCount(), SystemClock.elapsedRealtime(), s.durationMs, s.rows, s.cores),
+                    )
+                    if (++count % 12 == 0) {
+                        val top = s.rows.take(3).joinToString(", ") { "${it.key.code} ${"%.1f".format(java.util.Locale.ROOT, it.percent)}%" }
+                        L.i("CpuHist", "last 5 min: $top; busiest core ${s.cores.maxOrNull()?.toInt() ?: 0}%")
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                L.w("CpuHist", "reading failed", e)
+                meter.reset()
+            }
+            delay(CPU_INTERVAL_MS)
+        }
     }
 
     private suspend fun watchMemory(thresholdPercent: Int) {
@@ -154,6 +184,7 @@ class WakeWatchService : Service() {
     companion object {
         private const val NOTIFICATION_ID = 1
         const val LOW_MEMORY_NOTIFICATION_ID = 3
+        private const val CPU_INTERVAL_MS = 5 * 60_000L
 
         fun start(context: Context) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, WakeWatchService::class.java)) }
