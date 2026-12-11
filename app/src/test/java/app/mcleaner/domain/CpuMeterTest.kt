@@ -21,7 +21,8 @@ class CpuMeterTest {
 
     private var t = 0L
     private val fake = FakePrivileged()
-    private val meter = CpuMeter(fake, { setOf("ru.yandex.disk", "com.logstas.myregion") }, { t })
+    private var packageLoads = 0
+    private val meter = CpuMeter(fake, { packageLoads++; setOf("ru.yandex.disk", "com.logstas.myregion") }, { t })
     private val cmd = CpuMeter.command(emptyList())
 
     private fun answer(total: Long, ticks: Long, name: String = "ru.yandex.disk", pid: Int = 300) {
@@ -85,5 +86,15 @@ class CpuMeterTest {
         t = 10 * 3_600_000L // the unit slept for hours between readings
         answer(1400, 110) // 400 jiffies on 1 core at 100 Hz = 4 s awake
         assertEquals(4000L, meter.sample()!!.durationMs)
+    }
+
+    @Test
+    fun `package list is reused across background readings`() = runTest {
+        repeat(6) { i ->
+            t = i * 300_000L // every 5 minutes, 25 minutes in all
+            answer(1000L + i * 400, 10L + i * 10)
+            meter.sample()
+        }
+        assertEquals(1, packageLoads)
     }
 }

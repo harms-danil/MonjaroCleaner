@@ -44,6 +44,12 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         }
     }
 
+    /** Names only (no labels: loading a label opens each app's resources). For the CPU list. */
+    suspend fun installedPackageNames(): Set<String> = withContext(Dispatchers.IO) {
+        @Suppress("DEPRECATION")
+        pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS).mapTo(HashSet()) { it.packageName }
+    }
+
     /** Last `dumpsys meminfo` result: it takes 4–11 s on the head unit, so it is reused for [PSS_TTL_MS]. Only whole dumps are kept. */
     private var pssCache: Pair<Long, Map<String, Long>>? = null
     private val pssLock = kotlinx.coroutines.sync.Mutex()

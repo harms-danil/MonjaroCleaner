@@ -117,7 +117,8 @@ class CpuMeter(
     }
 
     companion object {
-        private const val PACKAGES_TTL_MS = 60_000L
+        /** Package names change rarely; reading them every 5-minute background reading would cost more than the reading. */
+        private const val PACKAGES_TTL_MS = 30 * 60_000L
         /** Kernel clock ticks per second for /proc counters; 100 on Android. */
         private const val USER_HZ = 100L
         private val ZYGOTES = setOf("zygote64", "zygote")
