@@ -1,0 +1,201 @@
+package app.mcleaner.ui.diagnostics
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.mcleaner.AppContainer
+import app.mcleaner.core.cpu.CoreSummary
+import app.mcleaner.core.cpu.CpuHistory
+import app.mcleaner.core.cpu.CpuPeriod
+import app.mcleaner.core.cpu.CpuRow
+import app.mcleaner.core.cpu.CpuSummaryRow
+import app.mcleaner.core.cpu.RowKey
+import app.mcleaner.core.cpu.ThreadLoad
+import app.mcleaner.core.diag.CrashGroup
+import app.mcleaner.core.log.L
+import app.mcleaner.core.net.TrafficPeriod
+import app.mcleaner.core.net.TrafficTotals
+import app.mcleaner.core.policy.LowMemoryGate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class DiagTab { APPS, CPU, TRAFFIC, CRASHES }
+
+enum class CpuMode { LIVE, HOUR, SINCE_BOOT, DAY }
+
+data class CpuTabState(
+    val mode: CpuMode = CpuMode.LIVE,
+    val rows: List<CpuRow> = emptyList(),
+    val history: List<CpuSummaryRow> = emptyList(),
+    val cores: List<Double> = emptyList(),
+    val coreSummary: List<CoreSummary> = emptyList(),
+    val freqsMhz: List<Int?> = emptyList(),
+    val selected: RowKey? = null,
+    val threads: List<ThreadLoad> = emptyList(),
+    val appCores: List<Double> = emptyList(),
+    /** Live: no second reading yet. History: still loading the file. */
+    val waiting: Boolean = true,
+    /** The background service is off, so no history is being collected. */
+    val historyOff: Boolean = false,
+    /** Minutes of history in the shown window: less than the period right after install. */
+    val historyMinutes: Long = 0,
+)
+
+data class TrafficTabState(
+    val period: TrafficPeriod = TrafficPeriod.TODAY,
+    val totals: List<TrafficTotals>? = null,
+    val loading: Boolean = false,
+    val selectedUid: Int? = null,
+)
+
+data class CrashTabState(
+    val groups: List<CrashGroup>? = null,
+    val loading: Boolean = false,
+    val selected: CrashGroup? = null,
+    val text: String? = null,
+)
+
+/**
+ * The CPU, traffic and crashes tabs of «Диагностика». The work is in [app.mcleaner.domain.CpuMeter],
+ * [app.mcleaner.domain.TrafficReader] and [app.mcleaner.domain.CrashReader]; this only schedules and holds state.
+ */
+class DiagTabsViewModel(private val c: AppContainer) : ViewModel() {
+    private val _tab = MutableStateFlow(DiagTab.APPS)
+    val tab: StateFlow<DiagTab> = _tab.asStateFlow()
+    private val _cpu = MutableStateFlow(CpuTabState())
+    val cpu: StateFlow<CpuTabState> = _cpu.asStateFlow()
+    private val _traffic = MutableStateFlow(TrafficTabState())
+    val traffic: StateFlow<TrafficTabState> = _traffic.asStateFlow()
+    private val _crashes = MutableStateFlow(CrashTabState())
+    val crashes: StateFlow<CrashTabState> = _crashes.asStateFlow()
+
+    val packagesForUid: (Int) -> List<String> get() = c.traffic.packagesForUid
+
+    private val meter = c.newCpuMeter()
+    private var visible = false
+    private var liveJob: Job? = null
+    private var crashTextJob: Job? = null
+
+    fun screenVisible(v: Boolean) {
+        visible = v
+        syncLive()
+    }
+
+    fun setTab(t: DiagTab) {
+        _tab.value = t
+        when (t) {
+            DiagTab.TRAFFIC -> if (_traffic.value.totals == null) refreshTraffic()
+            DiagTab.CRASHES -> if (_crashes.value.groups == null) refreshCrashes()
+            DiagTab.CPU -> if (_cpu.value.mode != CpuMode.LIVE) loadHistory(_cpu.value.mode)
+            DiagTab.APPS -> Unit
+        }
+        syncLive()
+    }
+
+    fun setCpuMode(m: CpuMode) {
+        _cpu.update { it.copy(mode = m, waiting = true, rows = emptyList(), history = emptyList(), threads = emptyList(), appCores = emptyList()) }
+        if (m != CpuMode.LIVE) loadHistory(m)
+        syncLive()
+    }
+
+    fun selectCpu(key: RowKey?) = _cpu.update { it.copy(selected = key, threads = emptyList(), appCores = emptyList()) }
+
+    /** The live loop runs only while the CPU tab is on screen in «Сейчас». */
+    private fun syncLive() {
+        val want = visible && _tab.value == DiagTab.CPU && _cpu.value.mode == CpuMode.LIVE
+        if (want == (liveJob?.isActive == true)) return
+        liveJob?.cancel()
+        liveJob = null
+        if (!want) {
+            L.i("Diag", "cpu live stopped")
+            return
+        }
+        L.i("Diag", "cpu live started")
+        meter.reset()
+        _cpu.update { it.copy(waiting = true) }
+        liveJob = viewModelScope.launch {
+            while (isActive) {
+                val st = _cpu.value
+                val pids = (st.selected as? RowKey.App)?.let { key -> st.rows.firstOrNull { it.key == key }?.pids }.orEmpty()
+                val s = runCatching { meter.sample(pids) }.onFailure { L.w("Diag", "cpu live failed", it) }.getOrNull()
+                if (s != null) {
+                    val freqs = if (_cpu.value.freqsMhz.isEmpty()) meter.maxFreqsMhz(s.cores.size) else _cpu.value.freqsMhz
+                    _cpu.update { it.copy(rows = s.rows, cores = s.cores, threads = s.threads, appCores = s.appCores, freqsMhz = freqs, waiting = false) }
+                }
+                delay(LIVE_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun loadHistory(m: CpuMode) {
+        val period = when (m) {
+            CpuMode.HOUR -> CpuPeriod.HOUR
+            CpuMode.SINCE_BOOT -> CpuPeriod.SINCE_BOOT
+            CpuMode.DAY -> CpuPeriod.DAY
+            CpuMode.LIVE -> return
+        }
+        viewModelScope.launch {
+            val s = c.settings.current()
+            val window = CpuHistory.window(c.cpuHistory.load(), period, c.startup.bootCount())
+            if (_cpu.value.mode != m) return@launch
+            _cpu.update {
+                it.copy(
+                    history = CpuHistory.summary(window),
+                    coreSummary = CpuHistory.cores(window),
+                    historyMinutes = window.sumOf { w -> w.durationMs } / 60_000,
+                    historyOff = !LowMemoryGate.serviceNeeded(s.autoBoost, s.lowMemoryAlert, s.keepRunning),
+                    waiting = false,
+                )
+            }
+        }
+    }
+
+    fun setTrafficPeriod(p: TrafficPeriod) = _traffic.update { it.copy(period = p, selectedUid = null) }
+
+    fun selectTraffic(uid: Int?) = _traffic.update { it.copy(selectedUid = uid) }
+
+    fun refreshTraffic() {
+        if (_traffic.value.loading) return
+        _traffic.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            val totals = runCatching { c.traffic.read(System.currentTimeMillis()) }.getOrNull()
+            _traffic.update { it.copy(totals = totals ?: it.totals, loading = false) }
+        }
+    }
+
+    fun refreshCrashes() {
+        if (_crashes.value.loading) return
+        _crashes.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            val groups = runCatching { c.crashes.groups() }.getOrNull()
+            _crashes.update { st ->
+                val selected = st.selected?.let { old -> groups?.firstOrNull { it.name == old.name && it.kind == old.kind } }
+                st.copy(groups = groups ?: st.groups, loading = false, selected = selected, text = if (selected == null) null else st.text)
+            }
+        }
+    }
+
+    fun selectCrash(g: CrashGroup?) {
+        _crashes.update { it.copy(selected = g, text = null) }
+        crashTextJob?.cancel()
+        if (g == null) return
+        crashTextJob = viewModelScope.launch {
+            val text = runCatching { c.crashes.text(g.last) }.getOrNull()
+            _crashes.update { if (it.selected == g) it.copy(text = text ?: "") else it }
+        }
+    }
+
+    override fun onCleared() {
+        liveJob?.cancel()
+        super.onCleared()
+    }
+
+    private companion object {
+        const val LIVE_INTERVAL_MS = 4_000L
+    }
+}
