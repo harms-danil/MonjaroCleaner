@@ -13,7 +13,7 @@ class TrafficReader(private val privileged: Privileged, val packagesForUid: (Int
         if (!privileged.isAvailable) return null
         val (d, w, m) = Traffic.sinceSec(nowMs, TimeZone.getDefault())
         val t0 = System.nanoTime()
-        val r = privileged.exec(Traffic.command(d, w, m))
+        val r = privileged.exec(Traffic.command(d, w, m, nowMs / 1000))
         if (!r.ok) {
             L.w("Diag", "traffic failed: ${r.out.take(200)}")
             return null

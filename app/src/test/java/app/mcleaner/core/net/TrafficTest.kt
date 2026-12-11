@@ -47,9 +47,14 @@ class TrafficTest {
 
     @Test
     fun `command avoids next and match`() {
-        val c = Traffic.command(1, 2, 3)
-        assertTrue("-v D=1 -v W=2 -v M=3" in c)
+        val c = Traffic.command(1, 2, 3, 4)
+        assertTrue("-v D=1 -v W=2 -v M=3 -v N=4" in c)
         // Android 9 awk crashes on `next` and on match() over netstats lines (checked on the emulator).
         assertTrue("next" !in c && "match(" !in c)
     }
+
+    @Test
+    fun `buckets after now are ignored`() =
+        // Clock reset to the past: 2026 buckets are «in the future» and must not fill «Сегодня».
+        assertTrue("v[\"st\"] <= N" in Traffic.command(1, 2, 3, 4))
 }

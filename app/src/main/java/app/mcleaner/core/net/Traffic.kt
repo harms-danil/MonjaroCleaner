@@ -37,16 +37,17 @@ object Traffic {
 
     /**
      * `--poll` first: Android writes its counters only every half hour. A bucket counts when it ends after the start
-     * of the period. The unit's awk (Android 9) crashes on `next` and on `match()` here, hence the plain if/else and split.
+     * of the period and starts no later than now (after a clock reset to the past, newer buckets would
+     * otherwise land in every period). The unit's awk (Android 9) crashes on `next` and on `match()` here, hence the plain if/else and split.
      */
-    fun command(todaySec: Long, weekSec: Long, monthSec: Long): String =
-        "dumpsys netstats --poll >/dev/null 2>&1; dumpsys netstats --full --uid | awk -v D=$todaySec -v W=$weekSec -v M=$monthSec '" +
+    fun command(todaySec: Long, weekSec: Long, monthSec: Long, nowSec: Long): String =
+        "dumpsys netstats --poll >/dev/null 2>&1; dumpsys netstats --full --uid | awk -v D=$todaySec -v W=$weekSec -v M=$monthSec -v N=$nowSec '" +
             "{ if (\$0 ~ /^UID stats:/) f = 1; " +
             "else if (\$0 ~ /^[A-Za-z]/) f = 0; " +
             "else if (f && \$0 ~ / uid=/) { split(\$0, p, \" uid=\"); split(p[2], q, \" \"); u = q[1] } " +
             "else if (f && \$0 ~ /bucketDuration=/) { split(\$0, p, \"bucketDuration=\"); b = p[2] + 0 } " +
             "else if (f && \$0 ~ /st=/) { for (i = 1; i <= NF; i++) { split(\$i, kv, \"=\"); v[kv[1]] = kv[2] }; " +
-            "e = v[\"st\"] + b; n = v[\"rb\"] + v[\"tb\"]; if (e > D) T[u] += n; if (e > W) K[u] += n; if (e > M) S[u] += n } } " +
+            "e = v[\"st\"] + b; n = v[\"rb\"] + v[\"tb\"]; if (v[\"st\"] <= N) { if (e > D) T[u] += n; if (e > W) K[u] += n; if (e > M) S[u] += n } } } " +
             "END { for (u in S) printf \"%s %.0f %.0f %.0f\\n\", u, T[u], K[u], S[u] }'"
 
     fun parse(out: String): List<TrafficTotals> = out.lineSequence().mapNotNull { line ->
