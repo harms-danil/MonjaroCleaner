@@ -70,4 +70,15 @@ class CrashLogTest {
         """.trimIndent()
         assertEquals(listOf(1), CrashLog.group(CrashLog.parseList(twice)).map { it.count })
     }
+
+    @Test
+    fun `crash of a shared process goes to its first package`() {
+        val out = """
+            2026-12-11 10:00:00 system_app_crash (text, 500 bytes)
+            Process: com.android.phone
+            Package: com.android.phone v28 (9)
+            Package: com.android.server.telecom v28 (9)
+        """.trimIndent()
+        assertEquals("com.android.phone", CrashLog.parseList(out).single().pkg)
+    }
 }

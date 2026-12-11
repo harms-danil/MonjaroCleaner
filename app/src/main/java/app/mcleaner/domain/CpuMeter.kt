@@ -12,6 +12,8 @@ import app.mcleaner.core.log.L
 import app.mcleaner.core.parse.CpuInfoParser
 import app.mcleaner.core.parse.CpuStatParser
 import app.mcleaner.privileged.Privileged
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * CPU load from the kernel's own counters: one shell call per reading, loads = difference between two readings.
@@ -32,8 +34,9 @@ class CpuMeter(
 
     private var prev: Pair<CpuSnapshot, Long>? = null
     private var prevThreadPids: List<Int> = emptyList()
-    private val pidNameCache = mutableMapOf<Int, String>()
-    private val pidMisses = mutableSetOf<Int>()
+    /** Keyed by pid and start time: a reused pid is another process and must not inherit the name. */
+    private val pidNameCache = mutableMapOf<Pair<Int, Long>, String>()
+    private val pidMisses = mutableSetOf<Pair<Int, Long>>()
     private var packageCache: Pair<Long, Set<String>>? = null
     private var freqs: List<Int?>? = null
 
@@ -49,7 +52,8 @@ class CpuMeter(
     suspend fun sample(threadPids: List<Int> = emptyList()): Sample? {
         if (!privileged.isAvailable) return null.also { reset() }
         val r = privileged.exec(command(threadPids))
-        val snap = if (r.ok) parse(r.out) else null
+        // 50–100 KB of text every 4 s: parse off the main thread.
+        val snap = if (r.ok) withContext(Dispatchers.Default) { parse(r.out) } else null
         if (snap == null) {
             // Logged once per streak: the live tab retries every 4 s.
             if (failures++ == 0) L.w("Diag", "cpu reading failed: code=${r.code}, ${r.out.take(200)}")
@@ -69,7 +73,8 @@ class CpuMeter(
             rows = CpuRows.group(CpuLoad.perProcess(p, snap), snap.names, pk),
             cores = CpuLoad.perCore(p, snap),
             threads = threads,
-            appCores = CpuLoad.appCores(threads, snap.cores.size),
+            // Right after picking an app nothing is measured yet: empty, so the tab says «Измеряю…» instead of zeros.
+            appCores = if (samePids) CpuLoad.appCores(threads, snap.cores.size) else emptyList(),
             durationMs = awakeMs(p, snap),
         )
     }
@@ -106,7 +111,7 @@ class CpuMeter(
         if (procs.isEmpty()) return null
         val ps = PsNames.parse(parts["##ps"].orEmpty())
         val names = procs.associate { it.id to (ps[it.id] ?: it.comm) }.toMutableMap()
-        resolveZygote(names)
+        resolveZygote(names, procs.associate { it.id to it.startTime })
         return CpuSnapshot(total, CpuStatParser.perCore(stat), procs, names, ProcStatParser.parse(parts["##threads"].orEmpty()))
     }
 
@@ -114,16 +119,16 @@ class CpuMeter(
      * An app that never renamed its process shows up as «zygote64» (GMC in the car). The activity manager knows whose
      * pid it is; asked only when such a pid is new, since that dump takes the AMS lock. The zygotes themselves stay misses.
      */
-    private suspend fun resolveZygote(names: MutableMap<Int, String>) {
-        val unnamed = names.filterValues { it in ZYGOTES }.keys
+    private suspend fun resolveZygote(names: MutableMap<Int, String>, starts: Map<Int, Long>) {
+        val unnamed = names.filterValues { it in ZYGOTES }.keys.map { it to (starts[it] ?: 0L) }.toSet()
         pidNameCache.keys.retainAll(unnamed)
         pidMisses.retainAll(unnamed)
         if (unnamed.any { it !in pidNameCache && it !in pidMisses }) {
             val r = privileged.exec(CpuInfoParser.PIDS_COMMAND)
             val map = if (r.ok) CpuInfoParser.pidMappings(r.out) else emptyMap()
-            for (pid in unnamed) if (pid !in pidNameCache) map[pid]?.let { pidNameCache[pid] = it } ?: pidMisses.add(pid)
+            for (k in unnamed) if (k !in pidNameCache) map[k.first]?.let { pidNameCache[k] = it } ?: pidMisses.add(k)
         }
-        for (pid in unnamed) pidNameCache[pid]?.let { names[pid] = it }
+        for (k in unnamed) pidNameCache[k]?.let { names[k.first] = it }
     }
 
     companion object {

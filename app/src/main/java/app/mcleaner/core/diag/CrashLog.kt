@@ -59,7 +59,8 @@ object CrashLog {
                     pkg = null
                 }
                 line.startsWith("Process: ") -> process = line.removePrefix("Process: ").trim()
-                line.startsWith("Package: ") -> pkg = line.removePrefix("Package: ").trim().substringBefore(' ')
+                // A shared process lists all its packages; the first is the one it is named after.
+                line.startsWith("Package: ") -> if (pkg == null) pkg = line.removePrefix("Package: ").trim().substringBefore(' ')
                 else -> tombName.find(line)?.let { if (process == null) process = it.groupValues[1] }
             }
         }

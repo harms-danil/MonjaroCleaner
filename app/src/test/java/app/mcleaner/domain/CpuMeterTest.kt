@@ -107,4 +107,32 @@ class CpuMeterTest {
         meter.sample()
         assertEquals(0, meter.failures)
     }
+
+    @Test
+    fun `zygote name is not inherited by a new process with the same pid`() = runTest {
+        fake.responses[CpuInfoParser.PIDS_COMMAND] = ShellResult(0, "  PID #4051: ProcessRecord{1 4051:com.logstas.myregion/1000}")
+        fun zyg(total: Long, ticks: Long, start: Long) {
+            fake.responses[cmd] = ShellResult(0, out(total, listOf(stat(4051, "zygote64", ticks, start)), "  4051 zygote64"))
+        }
+        zyg(1000, 10, 100)
+        meter.sample()
+        zyg(1400, 60, 100)
+        assertEquals(RowKey.App("com.logstas.myregion"), meter.sample()!!.rows.single().key)
+        // GMC died, another unrenamed process got pid 4051; the activity manager no longer lists it.
+        fake.responses[CpuInfoParser.PIDS_COMMAND] = ShellResult(0, "")
+        zyg(1800, 20, 900)
+        assertEquals(RowKey.Proc("zygote64"), meter.sample()!!.rows.single().key)
+    }
+
+    @Test
+    fun `per-core bars wait for a full interval after picking an app`() = runTest {
+        answer(1000, 10)
+        meter.sample()
+        val picked = listOf(300)
+        fake.responses[CpuMeter.command(picked)] = fake.responses[cmd]!!
+        t = 4000
+        assertTrue(meter.sample(picked)!!.appCores.isEmpty()) // pids changed: nothing measured yet
+        t = 8000
+        assertEquals(1, meter.sample(picked)!!.appCores.size) // idle app: bars at 0, not «Измеряю…» forever
+    }
 }

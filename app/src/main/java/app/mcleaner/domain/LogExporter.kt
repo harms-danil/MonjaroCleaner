@@ -63,7 +63,6 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
         }.onFailure { L.w("Export", "save to folder failed", it) }.getOrNull()
     }
 
-    /** MCleaner's own record of how apps started in the last boots (the system log does not keep it). */
     /** «Диагностика → Процессор» history of the last 24 h, with app names next to the codes. */
     private suspend fun cpuHistory(): String {
         val labels = runCatching { c.apps.installedApps().associate { it.packageName to it.label } }.getOrDefault(emptyMap())
@@ -75,6 +74,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             text.ifEmpty { "(no history yet: written every 5 minutes while MCleaner runs in the background)\n" }
     }
 
+    /** MCleaner's own record of how apps started in the last boots (the system log does not keep it). */
     private suspend fun autostartHistory(): String = buildString {
         val list = c.autostart.history()
         if (list.isEmpty()) appendLine("No boots recorded yet (needs Shizuku, about 2 min after MCleaner starts with the unit).")

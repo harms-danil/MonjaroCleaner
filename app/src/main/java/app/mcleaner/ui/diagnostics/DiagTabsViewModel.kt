@@ -124,7 +124,14 @@ class DiagTabsViewModel(private val c: AppContainer) : ViewModel() {
             while (isActive) {
                 val st = _cpu.value
                 val pids = (st.selected as? RowKey.App)?.let { key -> st.rows.firstOrNull { it.key == key }?.pids }.orEmpty()
-                val s = runCatching { meter.sample(pids) }.onFailure { L.w("Diag", "cpu live failed", it) }.getOrNull()
+                val s = try {
+                    meter.sample(pids)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e // tab switched mid-reading: not a failure
+                } catch (e: Exception) {
+                    L.w("Diag", "cpu live failed", e)
+                    null
+                }
                 if (s == null) {
                     val failed = meter.failures >= FAILED_AFTER
                     if (failed != _cpu.value.failed) _cpu.update { it.copy(failed = failed) }
