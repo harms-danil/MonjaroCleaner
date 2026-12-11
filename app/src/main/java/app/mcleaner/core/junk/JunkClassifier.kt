@@ -38,6 +38,9 @@ object JunkClassifier {
         if (isDirectory) {
             // Android/, Android/data, Android/media look empty to apps on Android 11 but are system dirs.
             if (p.endsWith("/Android") || p.substringBeforeLast('/').endsWith("/Android")) return null
+            // Folders inside an app's own Android/data|media belong to it: it may not create a removed one again
+            // (car apps among them), and an empty folder frees nothing.
+            if ("/Android/data/" in p || "/Android/media/" in p) return null
             return if (isEmptyDir) JunkCategory.EMPTY_DIRS else null
         }
         val name = p.substringAfterLast('/').lowercase()

@@ -321,11 +321,15 @@ private fun AppRow(
             else Icon(Icons.Outlined.Android, contentDescription = null)
         }
         Spacer(Modifier.width(12.dp))
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (app.isSystem) Badge(tr("системное", "system"), BadgeKind.WARN)
-            if (whitelisted) Badge(tr("в белом списке", "whitelisted"), BadgeKind.GOOD)
-            if (app.isFrozen) Badge(tr("заморожено", "frozen"), BadgeKind.INFO)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (app.isSystem) Badge(tr("системное", "system"), BadgeKind.WARN)
+                if (whitelisted) Badge(tr("в белом списке", "whitelisted"), BadgeKind.GOOD)
+                if (app.isFrozen) Badge(tr("заморожено", "frozen"), BadgeKind.INFO)
+            }
+            // The system name: two apps or services may share a label («Настройки», «Карты»).
+            Text(app.packageName, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(app.cpuPercent?.let(Formatters::percent) ?: "—", Modifier.width(80.dp))
         Text(app.pssKb?.let(Formatters::kb) ?: "—", Modifier.width(100.dp))

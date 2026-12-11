@@ -49,6 +49,26 @@ class AppContainer(context: Context) {
     val adbAutostart = app.mcleaner.privileged.AdbAutostart(appContext)
 
     val maintenance = app.mcleaner.domain.Maintenance(appContext, shizuku)
+    val launchMeter by lazy { app.mcleaner.domain.LaunchMeter(shizuku, ::bringToFront) }
+
+    /** MCleaner's task to the front as it was: `am start` could open a second copy of the screen instead. */
+    private suspend fun bringToFront() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        runCatching {
+            // The task of the main screen with its screens alive: not the boost shortcut's own task, and not a task
+            // whose screens are gone (moving that one would start it anew).
+            appContext.getSystemService(android.app.ActivityManager::class.java).appTasks.firstOrNull { t ->
+                // A task gone meanwhile throws here: skip it, keep looking.
+                val info = runCatching { t.taskInfo }.getOrNull() ?: return@firstOrNull false
+                info.numActivities > 0 && info.baseIntent?.component?.className == MainActivity::class.java.name
+            }?.moveToFront()
+        }
+            .onFailure { L.w("Maintenance", "could not bring MCleaner back", it) }
+        Unit
+    }
+
+    /** The app's launcher screen as `pkg/cls` for `am start -n`; null for apps without one. */
+    fun launchComponent(pkg: String): String? =
+        runCatching { appContext.packageManager.getLaunchIntentForPackage(pkg)?.component?.flattenToShortString() }.getOrNull()
     val autostart = app.mcleaner.data.AutostartRepository(appContext, shizuku, apps, startup)
     val backgroundLimiter = app.mcleaner.domain.BackgroundLimiter(shizuku)
 
@@ -59,7 +79,9 @@ class AppContainer(context: Context) {
     ): List<app.mcleaner.core.maintenance.CompileStep> {
         val important = settings.current().whitelist + setOfNotNull(apps.launcherPackage())
         val userApps = installed.filter { !it.isSystem }.map { it.packageName }.toSet() - appContext.packageName
-        return app.mcleaner.core.maintenance.Dexopt.plan(statuses, userApps, important)
+        // Android refuses these again on every run until the app updates.
+        val refused = maintenance.skippedCompile()
+        return app.mcleaner.core.maintenance.Dexopt.plan(statuses, userApps - refused, important - refused)
     }
 
     val diagnostics by lazy { app.mcleaner.domain.AppDiagnostics(appContext, shizuku) }

@@ -11,6 +11,7 @@ import app.mcleaner.core.maintenance.SpeedSample
 import app.mcleaner.core.policy.BackgroundPolicy
 import app.mcleaner.core.policy.InstalledApp
 import app.mcleaner.domain.CompileReport
+import app.mcleaner.domain.LaunchResult
 import app.mcleaner.domain.StorageInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** «Замерить запуск»: cold start before and after compiling. */
+data class LaunchCompare(val before: LaunchResult?, val after: LaunchResult?)
 
 data class NoBackgroundEntry(val packageName: String, val label: String, val restricted: Boolean?)
 
@@ -32,6 +36,15 @@ data class MaintenanceUi(
     /** Apps of the plan the user keeps ticked. */
     val selected: Set<String> = emptySet(),
     val lastCompile: CompileReport? = null,
+    /** Measure the start-up of the compiled apps before and after. */
+    val measureLaunch: Boolean = false,
+    /** What the launch measurement is doing now; null when it is not running. */
+    val measuring: String? = null,
+    val launch: Map<String, LaunchCompare> = emptyMap(),
+    /** The shown result was run with «Замерить запуск» on (the switch may have changed since). */
+    val measuredRun: Boolean = false,
+    /** Apps Android refused to compile: left out of the plan until they update. */
+    val refused: List<String> = emptyList(),
     val labels: Map<String, String> = emptyMap(),
     val storage: StorageInfo? = null,
     val speed: List<SpeedSample> = emptyList(),
@@ -76,6 +89,7 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
             val labels = installed.associate { it.packageName to it.label }
             val statuses = c.maintenance.dexoptStatus()
             val plan = c.compilePlan(statuses, installed)
+            val refused = c.maintenance.skippedCompile().filter { p -> installed.any { it.packageName == p } }.sortedBy { labels[it]?.lowercase() ?: it }
             val s = c.settings.current()
             val protected = c.apps.carUsabilityPackages() + c.apps.freezeProtectedPackages()
             val canRestrict = { pkg: String ->
@@ -98,6 +112,7 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
                 optimal = statuses.values.count(Dexopt::isOptimal),
                 total = statuses.size,
                 plan = plan,
+                refused = refused,
                 statuses = statuses,
                 selected = selected,
                 labels = labels,
@@ -124,17 +139,68 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
 
     /** «Обслужить сейчас»: compile the ticked apps, then trim the storage. */
     fun runAll() = runJob {
-        val report = c.maintenance.compile(chosen())
-        _ui.value = _ui.value.copy(lastCompile = report)
+        val report = compileChosen()
         c.maintenance.trimStorage()
         c.settings.setLastMaintenance(System.currentTimeMillis())
         compileMessage(report)
     }
 
     fun compileOnly() = runJob {
-        val report = c.maintenance.compile(chosen())
-        _ui.value = _ui.value.copy(lastCompile = report)
-        compileMessage(report)
+        compileMessage(compileChosen())
+    }
+
+    fun setMeasureLaunch(on: Boolean) {
+        _ui.value = _ui.value.copy(measureLaunch = on)
+    }
+
+    /** «Попробовать снова»: the app goes back to the plan. */
+    fun retryRefused(pkg: String) {
+        c.maintenance.forgetCompileFailure(pkg)
+        refresh()
+    }
+
+    /** Compiles the ticked apps; with «Замерить запуск», measures them before and after. */
+    private suspend fun compileChosen(): CompileReport {
+        val steps = chosen()
+        val measure = _ui.value.measureLaunch
+        val targets = if (measure) measurable(steps.map { it.packageName }) else emptyMap()
+        _ui.value = _ui.value.copy(launch = emptyMap(), lastCompile = null, measuredRun = measure)
+        try {
+            val before = measureAll(targets, tr("до компиляции", "before compiling"))
+            val report = c.maintenance.compile(steps)
+            // Shown at once: a stop during the measurement after it must not lose a finished compile.
+            _ui.value = _ui.value.copy(lastCompile = report, launch = targets.keys.associateWith { LaunchCompare(before[it], null) })
+            val compiled = report.outcomes.filter { it.ok }.map { it.packageName }.toSet()
+            val again = targets.filterKeys { it in compiled && before[it] is LaunchResult.Measured }
+            val after = measureAll(again, tr("после компиляции", "after compiling"))
+            _ui.value = _ui.value.copy(launch = targets.keys.associateWith { LaunchCompare(before[it], after[it]) })
+            return report
+        } finally {
+            _ui.value = _ui.value.copy(measuring = null)
+        }
+    }
+
+    /**
+     * Package → launcher screen, for apps that may be opened and closed: user apps only — not system or car apps,
+     * not those the car needs (accessibility, notification listeners, launchers, keyboard), not MCleaner or Shizuku.
+     */
+    private suspend fun measurable(pkgs: List<String>): Map<String, String> {
+        val system = c.apps.installedApps().filter { it.isSystem }.map { it.packageName }.toSet()
+        val protected = system + c.apps.carUsabilityPackages() + c.apps.freezeProtectedPackages() +
+            c.appContext.packageName + app.mcleaner.core.policy.BoostPolicy.SHIZUKU_PACKAGE
+        return pkgs.filter { it !in protected }.mapNotNull { p -> c.launchComponent(p)?.let { p to it } }.toMap()
+    }
+
+    private suspend fun measureAll(targets: Map<String, String>, stage: String): Map<String, LaunchResult> {
+        val out = LinkedHashMap<String, LaunchResult>()
+        for ((i, e) in targets.entries.withIndex()) {
+            val name = _ui.value.labels[e.key] ?: e.key
+            _ui.value = _ui.value.copy(measuring = tr("Замеряю запуск «$name» $stage (${i + 1} из ${targets.size})", "Measuring start-up of «$name» $stage (${i + 1} of ${targets.size})"))
+            out[e.key] = c.launchMeter.measure(e.key, e.value)
+        }
+        // Otherwise «…до компиляции» would stay on screen while the compile runs.
+        _ui.value = _ui.value.copy(measuring = null)
+        return out
     }
 
     private fun compileMessage(r: CompileReport): String {
@@ -204,6 +270,8 @@ class MaintenanceViewModel(private val c: AppContainer) : ViewModel() {
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 _ui.value = _ui.value.copy(message = tr("Остановлено", "Stopped"))
+                // What did finish (a compile before the stop) shows in the plan and the states.
+                refresh()
                 throw e
             } finally {
                 _ui.value = _ui.value.copy(working = false)

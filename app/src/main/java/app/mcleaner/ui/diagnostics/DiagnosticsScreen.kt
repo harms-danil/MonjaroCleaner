@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,7 @@ import app.mcleaner.privileged.ShizukuState
 import app.mcleaner.ui.apps.AppsViewModel
 import app.mcleaner.ui.apps.DiagDialogs
 import app.mcleaner.ui.apps.RunningFolderTests
+import app.mcleaner.ui.common.Formatters
 import app.mcleaner.ui.common.MinTouch
 import app.mcleaner.ui.common.SearchField
 import app.mcleaner.ui.common.containerViewModel
@@ -73,6 +77,7 @@ fun DiagnosticsScreen() {
     val tests by vm.folderTests.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var query by remember { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(DiagSort.CPU) }
     var deleting by remember { mutableStateOf<FolderTest.Leftover?>(null) }
 
     LaunchedEffect(ui.message) {
@@ -97,18 +102,21 @@ fun DiagnosticsScreen() {
             Card(Modifier.weight(1f).fillMaxHeight()) {
                 Title(tr("Проверить приложение", "Check an app"))
                 SearchField(query, { query = it }, Modifier.fillMaxWidth())
-                val shown = remember(ui.apps, query) {
-                    val q = query.trim()
-                    ui.apps
-                        .filter { q.isBlank() || it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true) }
-                        .sortedWith(compareBy<AppInfo> { it.isSystem }.thenBy { it.label.lowercase() })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(sort == DiagSort.CPU, { sort = DiagSort.CPU }, { Text(tr("По процессору", "By CPU")) }, Modifier.heightIn(min = 48.dp))
+                    FilterChip(sort == DiagSort.NAME, { sort = DiagSort.NAME }, { Text(tr("По имени", "By name")) }, Modifier.heightIn(min = 48.dp))
                 }
+                val shown = remember(ui.apps, query, sort) { DiagAppList.shown(ui.apps, query, sort) }
                 when {
                     !full -> Hint(tr("Диагностике нужен Shizuku.", "Diagnostics needs Shizuku."))
                     ui.loading && ui.apps.isEmpty() -> Hint(tr("Загружаю список приложений…", "Loading apps…"))
                     shown.isEmpty() -> Hint(tr("Ничего не найдено", "Nothing found"))
-                    else -> LazyColumn(Modifier.weight(1f)) {
-                        items(shown, key = { it.packageName }) { app -> AppPick(app, vm::icon) { vm.diagnose(app) } }
+                    else -> {
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(sort, query) { listState.scrollToItem(0) }
+                        LazyColumn(Modifier.weight(1f), state = listState) {
+                            items(shown, key = { it.packageName }) { app -> AppPick(app, vm::icon) { vm.diagnose(app) } }
+                        }
                     }
                 }
             }
@@ -190,5 +198,11 @@ private fun AppPick(app: AppInfo, loadIcon: suspend (String) -> ImageBitmap?, on
             Text(app.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(app.packageName, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Text(
+            app.cpuPercent?.let(Formatters::percent) ?: "—",
+            Modifier.padding(start = 8.dp),
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

@@ -44,6 +44,7 @@ import app.mcleaner.core.i18n.count
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.maintenance.Dexopt
 import app.mcleaner.core.maintenance.ReserveState
+import app.mcleaner.domain.LaunchResult
 import app.mcleaner.privileged.ShizukuState
 import app.mcleaner.ui.common.Formatters
 import app.mcleaner.ui.common.InfoPart
@@ -98,6 +99,10 @@ fun MaintenanceScreen() {
                 progress?.let { p ->
                     LinearProgressIndicator(progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
                     Text(tr("Компилирую ${p.done + 1} из ${p.total}: ", "Compiling ${p.done + 1} of ${p.total}: ") + (p.current?.let { ui.labels[it] ?: it } ?: ""))
+                }
+                ui.measuring?.let { m ->
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(m)
                 }
                 SwitchLine(
                     tr("Раз в неделю автоматически", "Weekly, automatically"),
@@ -216,13 +221,33 @@ private fun CompileBlock(ui: MaintenanceUi, full: Boolean, running: Boolean, vm:
             androidx.compose.material3.Checkbox(checked = step.packageName in ui.selected, onCheckedChange = { vm.toggle(step.packageName) }, enabled = !running)
             Text(ui.labels[step.packageName] ?: step.packageName, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                statusName(ui.statuses[step.packageName]) + " → " + if (step.mode == Dexopt.FULL) tr("полностью", "fully") else tr("по профилю", "by profile"),
+                CompileText.status(ui.statuses[step.packageName]) + " → " + if (step.mode == Dexopt.FULL) tr("полностью", "fully") else tr("по профилю", "by profile"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+    if (ui.plan.isNotEmpty()) {
+        SwitchLine(
+            tr("Замерить запуск до и после", "Measure start-up before and after"),
+            tr(
+                "Каждое выбранное приложение откроется на экране по 4 раза до и после компиляции и закроется — около минуты на приложение. Работающие сейчас, системные и приложения машины не замеряются. Только на стоянке.",
+                "Each selected app opens on screen 4 times before and after compiling and is closed again — about a minute per app. Apps running now, system and car apps are not measured. Parked only.",
+            ),
+            ui.measureLaunch,
+            { if (!running) vm.setMeasureLaunch(it) },
+        )
+    }
     OutlinedButton(onClick = vm::compileOnly, enabled = full && !running && ui.selected.isNotEmpty(), modifier = Modifier.heightIn(min = MinTouch)) {
         Text(tr("Скомпилировать выбранные", "Compile selected"))
+    }
+    if (ui.refused.isNotEmpty()) {
+        Text(tr("Android не компилирует — пропускаю до обновления приложения:", "Android refuses to compile these — skipped until the app updates:"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ui.refused.forEach { pkg ->
+            Row(Modifier.fillMaxWidth().heightIn(min = MinTouch), verticalAlignment = Alignment.CenterVertically) {
+                Text(ui.labels[pkg] ?: pkg, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { vm.retryRefused(pkg) }, enabled = full && !running, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Попробовать снова", "Try again")) }
+            }
+        }
     }
     ui.lastCompile?.let { r ->
         androidx.compose.material3.HorizontalDivider()
@@ -231,13 +256,22 @@ private fun CompileBlock(ui: MaintenanceUi, full: Boolean, running: Boolean, vm:
         Line(tr("Заняло места", "Space used"), Formatters.bytes(r.spaceUsedBytes))
         Line(tr("Время", "Time"), tr("${r.durationMs / 1000} с", "${r.durationMs / 1000} s"))
         r.outcomes.forEach { o ->
-            Line(
-                ui.labels[o.packageName] ?: o.packageName,
-                if (o.ok) statusName(o.before) + " → " + statusName(o.after) else tr("ошибка", "failed"),
-                if (o.ok) null else Palette.Warn,
-            )
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(ui.labels[o.packageName] ?: o.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(CompileText.outcome(o.before, o.after, o.ok, o.refused), color = if (o.ok) MaterialTheme.colorScheme.onSurfaceVariant else Palette.Warn)
+                ui.launch[o.packageName]?.let { l -> Text(launchText(l), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (ui.measuredRun && ui.launch.isEmpty() && r.outcomes.isNotEmpty()) {
+            Text(tr("Запуск не замерялся: среди выбранных нет своих приложений, которые можно открыть и закрыть.", "Start-up not measured: none of the selected apps is a user app that can be opened and closed."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+private fun launchText(l: LaunchCompare): String {
+    val skipped = (l.before as? LaunchResult.Skipped) ?: (l.after as? LaunchResult.Skipped)
+    if (skipped != null) return tr("запуск не замерен: ", "start-up not measured: ") + skipped.reason
+    return CompileText.launch((l.before as? LaunchResult.Measured)?.ms, (l.after as? LaunchResult.Measured)?.ms)
 }
 
 private fun maintenanceInfo() = listOf(
@@ -295,14 +329,6 @@ private fun compileInfo() = listOf(
     ),
 )
 
-/** Dexopt status in plain words. */
-private fun statusName(s: String?): String = when {
-    s == null -> "—"
-    s == "speed" || s == "everything" -> tr("полностью", "fully")
-    s == "speed-profile" -> tr("по профилю", "by profile")
-    Dexopt.rank(s) >= Dexopt.rank("quicken") -> tr("облегчённо", "light")
-    else -> tr("не скомпилировано", "not compiled")
-}
 
 @Composable
 private fun StorageBlock(ui: MaintenanceUi, trim: app.mcleaner.domain.TrimProgress?, full: Boolean, running: Boolean, vm: MaintenanceViewModel) {

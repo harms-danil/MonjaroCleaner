@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import app.mcleaner.core.log.L
 import app.mcleaner.core.maintenance.AppIo
+import app.mcleaner.core.maintenance.CompileFailures
 import app.mcleaner.core.maintenance.CompileStep
 import app.mcleaner.core.maintenance.DiskStats
 import app.mcleaner.core.maintenance.Dexopt
@@ -31,8 +32,8 @@ import java.io.FileOutputStream
 
 data class CompileProgress(val done: Int, val total: Int, val current: String?, val failed: List<String> = emptyList())
 
-/** One app of a compile run: how it was prepared before and after. */
-data class CompileOutcome(val packageName: String, val before: String?, val after: String?, val ok: Boolean)
+/** One app of a compile run: how it was prepared before and after; [refused]: Android said it cannot be compiled. */
+data class CompileOutcome(val packageName: String, val before: String?, val after: String?, val ok: Boolean, val refused: Boolean = false)
 
 data class CompileReport(
     val outcomes: List<CompileOutcome>,
@@ -109,13 +110,20 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         val before = dexoptStatus()
         val freeBefore = freeData()
         val done = mutableListOf<Pair<String, Boolean>>()
+        val refused = mutableSetOf<String>()
         var stopped = false
         try {
             for ((i, s) in steps.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 _compile.value = CompileProgress(i, steps.size, s.packageName, done.filter { !it.second }.map { it.first })
                 val r = privileged.execLong("cmd package compile -m ${s.mode} -f ${shellQuote(s.packageName)}", COMPILE_TIMEOUT_MS)
-                done += s.packageName to (r.ok && "Success" in r.out)
+                val ok = r.ok && "Success" in r.out
+                if (!ok) L.w("Maintenance", "compile of ${s.packageName} failed: ${r.code} ${r.out.trim().take(200)}")
+                if (CompileFailures.isRefusal(r.code, r.out)) {
+                    refused += s.packageName
+                    logCompileCause(s.packageName)
+                }
+                done += s.packageName to ok
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             stopped = true
@@ -123,10 +131,13 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         } finally {
             _compile.value = null
             if (stopped) L.i("Maintenance", "compile stopped after ${done.size} app(s)")
+            // Only compiled (true) and refused (false) apps: a dead Shizuku or a timeout says nothing about the app.
+            val results = done.filter { (pkg, ok) -> ok || pkg in refused }.toMap()
+            saveFailures(CompileFailures.update(failures(), results, ::updatedAt))
         }
         val after = dexoptStatus()
         val report = CompileReport(
-            outcomes = done.map { (pkg, ok) -> CompileOutcome(pkg, before[pkg], after[pkg], ok) },
+            outcomes = done.map { (pkg, ok) -> CompileOutcome(pkg, before[pkg], after[pkg], ok, refused = pkg in refused) },
             optimalBefore = before.values.count(Dexopt::isOptimal),
             optimalAfter = after.values.count(Dexopt::isOptimal),
             total = after.size,
@@ -138,7 +149,32 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         return report
     }
 
-    private fun freeData(): Long = runCatching { android.os.StatFs("/data").availableBytes }.getOrDefault(0L)
+    /** Apps Android refused to compile on their current install: left out of the plan until they update. */
+    fun skippedCompile(): Set<String> = CompileFailures.skipped(failures(), ::updatedAt)
+
+    /** «Попробовать снова». */
+    fun forgetCompileFailure(pkg: String) {
+        saveFailures(failures() - pkg)
+    }
+
+    private fun failures(): Map<String, Long> = CompileFailures.decode(prefs.getStringSet(KEY_COMPILE_FAILED, null).orEmpty())
+
+    private fun saveFailures(f: Map<String, Long>) {
+        prefs.edit().putStringSet(KEY_COMPILE_FAILED, CompileFailures.encode(f)).apply()
+    }
+
+    private fun updatedAt(pkg: String): Long? =
+        runCatching { context.packageManager.getPackageInfo(pkg, 0).lastUpdateTime }.getOrNull()
+
+    /** «could not be compiled» says nothing more: the reason, if any, is in the system log of installd and dex2oat. */
+    private suspend fun logCompileCause(pkg: String) {
+        val r = privileged.exec(
+            "logcat -d -t 400 -b main,system 2>/dev/null | grep -iE 'dex2oat|installd|dexopt|DexOptimizer' | grep -iE ${shellQuote(pkg)}'|fail|error' | tail -n 15",
+        )
+        L.w("Maintenance", "compile of $pkg refused; system log: ${r.out.trim().ifEmpty { "nothing about it" }}")
+    }
+
+    private fun freeData(): Long =runCatching { android.os.StatFs("/data").availableBytes }.getOrDefault(0L)
 
     /**
      * `sm fstrim` only starts the trim; vold logs «Starting trim of …», then «Trimmed N bytes on … in M ms»
@@ -254,6 +290,7 @@ class Maintenance(private val context: Context, private val privileged: Privileg
         const val COMPILE_TIMEOUT_MS = 10 * 60_000L
         const val TRIM_WAIT_MS = 180_000L
         private const val KEY_TRIM_UNSUPPORTED = "trim_unsupported_firmware"
+        private const val KEY_COMPILE_FAILED = "compile_failed"
 
         /** Read speed above this is the page cache, not the storage. */
         const val CACHED_READ_MBPS = 1000.0

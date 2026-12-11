@@ -47,6 +47,18 @@ class JunkClassifierTest {
         assertNull(JunkClassifier.classify("/sdcard/Android", isDirectory = true, isEmptyDir = true))
     }
 
+    /** Apps own their Android/data|media folders and may not recreate a removed one; removing gains nothing. */
+    @Test
+    fun emptyDirsInsideAppFolders_notOffered() {
+        val dir = { p: String -> JunkClassifier.classify(p, isDirectory = true, isEmptyDir = true) }
+        assertNull(dir("/storage/emulated/0/Android/data/ecarx.gallery"))
+        assertNull(dir("/storage/emulated/0/Android/data/com.cam.geely/files/vmp/l"))
+        assertNull(dir("/storage/emulated/0/Android/data/com.yandex.browser/cache"))
+        assertNull(dir("/storage/emulated/0/Android/media/com.x/Recordings"))
+        // Elsewhere an empty folder is still offered.
+        assertEquals(JunkCategory.EMPTY_DIRS, dir("/storage/emulated/0/Download/old"))
+    }
+
     @Test
     fun thumbnails() {
         assertEquals(JunkCategory.THUMBNAILS, file("/sdcard/DCIM/.thumbnails/1234.jpg"))
