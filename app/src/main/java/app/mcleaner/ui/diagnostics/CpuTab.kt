@@ -41,6 +41,7 @@ internal fun CpuTab(tabs: DiagTabsViewModel, apps: AppsViewModel) {
             }
             Cores(st, live)
             when {
+                live && st.failed -> DiagHint(tr("Не удалось прочитать счётчики процессора. Подробности — в журнале.", "Could not read the CPU counters. Details are in the journal."))
                 st.waiting -> DiagHint(if (live) tr("Измеряю…", "Measuring…") else tr("Загружаю…", "Loading…"))
                 !live && st.historyOff && lines.isEmpty() ->
                     DiagHint(tr("История копится, только когда MCleaner работает в фоне.", "History is collected only while MCleaner runs in the background."))

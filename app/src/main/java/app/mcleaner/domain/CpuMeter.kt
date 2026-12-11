@@ -8,6 +8,7 @@ import app.mcleaner.core.cpu.CpuSnapshot
 import app.mcleaner.core.cpu.ProcStatParser
 import app.mcleaner.core.cpu.PsNames
 import app.mcleaner.core.cpu.ThreadLoad
+import app.mcleaner.core.log.L
 import app.mcleaner.core.parse.CpuInfoParser
 import app.mcleaner.core.parse.CpuStatParser
 import app.mcleaner.privileged.Privileged
@@ -36,6 +37,10 @@ class CpuMeter(
     private var packageCache: Pair<Long, Set<String>>? = null
     private var freqs: List<Int?>? = null
 
+    /** Readings in a row that failed (command error, output over the shell limit, nothing parsed). */
+    var failures = 0
+        private set
+
     fun reset() {
         prev = null
     }
@@ -45,7 +50,12 @@ class CpuMeter(
         if (!privileged.isAvailable) return null.also { reset() }
         val r = privileged.exec(command(threadPids))
         val snap = if (r.ok) parse(r.out) else null
-        if (snap == null) return null.also { reset() }
+        if (snap == null) {
+            // Logged once per streak: the live tab retries every 4 s.
+            if (failures++ == 0) L.w("Diag", "cpu reading failed: code=${r.code}, ${r.out.take(200)}")
+            return null.also { reset() }
+        }
+        failures = 0
         val t = now()
         val before = prev
         val samePids = threadPids == prevThreadPids

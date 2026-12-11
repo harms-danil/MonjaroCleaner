@@ -42,6 +42,8 @@ data class CpuTabState(
     val waiting: Boolean = true,
     /** The background service is off, so no history is being collected. */
     val historyOff: Boolean = false,
+    /** Live readings keep failing: say so instead of «Измеряю…» forever. */
+    val failed: Boolean = false,
     /** Minutes of history in the shown window: less than the period right after install. */
     val historyMinutes: Long = 0,
 )
@@ -123,9 +125,12 @@ class DiagTabsViewModel(private val c: AppContainer) : ViewModel() {
                 val st = _cpu.value
                 val pids = (st.selected as? RowKey.App)?.let { key -> st.rows.firstOrNull { it.key == key }?.pids }.orEmpty()
                 val s = runCatching { meter.sample(pids) }.onFailure { L.w("Diag", "cpu live failed", it) }.getOrNull()
-                if (s != null) {
+                if (s == null) {
+                    val failed = meter.failures >= FAILED_AFTER
+                    if (failed != _cpu.value.failed) _cpu.update { it.copy(failed = failed) }
+                } else {
                     val freqs = if (_cpu.value.freqsMhz.isEmpty()) meter.maxFreqsMhz(s.cores.size) else _cpu.value.freqsMhz
-                    _cpu.update { it.copy(rows = s.rows, cores = s.cores, threads = s.threads, appCores = s.appCores, freqsMhz = freqs, waiting = false) }
+                    _cpu.update { it.copy(rows = s.rows, cores = s.cores, threads = s.threads, appCores = s.appCores, freqsMhz = freqs, waiting = false, failed = false) }
                 }
                 delay(LIVE_INTERVAL_MS)
             }
@@ -197,5 +202,6 @@ class DiagTabsViewModel(private val c: AppContainer) : ViewModel() {
 
     private companion object {
         const val LIVE_INTERVAL_MS = 4_000L
+        const val FAILED_AFTER = 2
     }
 }

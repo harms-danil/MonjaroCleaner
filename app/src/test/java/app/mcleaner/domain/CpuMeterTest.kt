@@ -97,4 +97,14 @@ class CpuMeterTest {
         }
         assertEquals(1, packageLoads)
     }
+
+    @Test
+    fun `failed readings are counted until one succeeds`() = runTest {
+        fake.responses[cmd] = ShellResult(1, "output too large")
+        repeat(3) { meter.sample() }
+        assertEquals(3, meter.failures)
+        answer(1000, 10)
+        meter.sample()
+        assertEquals(0, meter.failures)
+    }
 }
