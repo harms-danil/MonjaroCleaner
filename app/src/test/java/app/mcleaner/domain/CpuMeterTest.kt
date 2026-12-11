@@ -77,4 +77,13 @@ class CpuMeterTest {
         fake.responses[cmd] = ShellResult(0, out(1400, listOf(stat(77, "logd", 41)), ""))
         assertEquals(RowKey.Proc("logd"), meter.sample()!!.rows.single().key)
     }
+
+    @Test
+    fun `duration counts awake time, not sleep`() = runTest {
+        answer(1000, 10)
+        meter.sample()
+        t = 10 * 3_600_000L // the unit slept for hours between readings
+        answer(1400, 110) // 400 jiffies on 1 core at 100 Hz = 4 s awake
+        assertEquals(4000L, meter.sample()!!.durationMs)
+    }
 }

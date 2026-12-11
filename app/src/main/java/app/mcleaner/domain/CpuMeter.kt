@@ -52,7 +52,7 @@ class CpuMeter(
         prev = snap to t
         prevThreadPids = threadPids
         if (before == null) return null
-        val (p, pt) = before
+        val (p, _) = before
         val pk = packageSet(t)
         val threads = if (samePids) CpuLoad.threads(p, snap) else emptyList()
         return Sample(
@@ -60,8 +60,17 @@ class CpuMeter(
             cores = CpuLoad.perCore(p, snap),
             threads = threads,
             appCores = CpuLoad.appCores(threads, snap.cores.size),
-            durationMs = t - pt,
+            durationMs = awakeMs(p, snap),
         )
+    }
+
+    /**
+     * Time the CPU counted between the readings: jiffies of all online cores / cores / USER_HZ. Unlike the wall or
+     * elapsed clock it stands still while the unit sleeps, so an interval spanning a night stays a few minutes long.
+     */
+    private fun awakeMs(prev: CpuSnapshot, cur: CpuSnapshot): Long {
+        val cores = cur.cores.count { it.total > 0 }.coerceAtLeast(1)
+        return ((cur.total.total - prev.total.total).coerceAtLeast(0) * 1000 / (USER_HZ * cores))
     }
 
     /** Max frequency of each core in MHz (null where the firmware hides it); read once. */
@@ -109,6 +118,8 @@ class CpuMeter(
 
     companion object {
         private const val PACKAGES_TTL_MS = 60_000L
+        /** Kernel clock ticks per second for /proc counters; 100 on Android. */
+        private const val USER_HZ = 100L
         private val ZYGOTES = setOf("zygote64", "zygote")
         private val MARKERS = listOf("##ps", "##proc", "##threads")
 
