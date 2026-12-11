@@ -104,4 +104,18 @@ object CpuHistory {
             )
         }
     }
+
+    /** «cpu-history.txt» of the log export: the last 24 h, one line per interval. [labelOf] gets a [RowKey.code]. */
+    fun exportText(list: List<CpuInterval>, labelOf: (String) -> String): String = buildString {
+        for (i in window(list, CpuPeriod.DAY, null)) {
+            val upMin = i.endUptimeMs / 60_000
+            append("boot=").append(i.boot ?: "?")
+            append(" up=").append(upMin / 60).append('h').append(String.format(java.util.Locale.ROOT, "%02d", upMin % 60)).append('m')
+            append(" dur=").append(i.durationMs / 60_000).append('m')
+            append(" cores=").append(i.cores.joinToString(",") { it.toInt().toString() })
+            append(" | ")
+            append(i.loads.entries.sortedByDescending { it.value }.joinToString(", ") { "${labelOf(it.key)} ${String.format(java.util.Locale.ROOT, "%.1f", it.value)}" })
+            append('\n')
+        }
+    }
 }

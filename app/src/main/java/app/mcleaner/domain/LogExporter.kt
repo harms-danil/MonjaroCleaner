@@ -40,6 +40,7 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             }
             put("info.txt", info().toByteArray())
             put("autostart-history.txt", autostartHistory().toByteArray())
+            put("cpu-history.txt", cpuHistory().toByteArray())
             extras.forEach { (name, text) -> put(name, text.toByteArray()) }
             sink.flush()
             sink.files().forEach { f -> put("journal/${f.name}", f.readBytes()) }
@@ -63,6 +64,17 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
     }
 
     /** MCleaner's own record of how apps started in the last boots (the system log does not keep it). */
+    /** «Диагностика → Процессор» history of the last 24 h, with app names next to the codes. */
+    private suspend fun cpuHistory(): String {
+        val labels = runCatching { c.apps.installedApps().associate { it.packageName to it.label } }.getOrDefault(emptyMap())
+        val text = app.mcleaner.core.cpu.CpuHistory.exportText(c.cpuHistory.load()) { code ->
+            val key = app.mcleaner.core.cpu.RowKey.decode(code)
+            if (key is app.mcleaner.core.cpu.RowKey.App) labels[key.pkg]?.let { "$it ($code)" } ?: code else code
+        }
+        return "# boot · uptime at the end · interval · busy % per core | % of the whole CPU per row (a:app, p:process, k:kernel, s:system_server)\n" +
+            text.ifEmpty { "(no history yet: written every 5 minutes while MCleaner runs in the background)\n" }
+    }
+
     private suspend fun autostartHistory(): String = buildString {
         val list = c.autostart.history()
         if (list.isEmpty()) appendLine("No boots recorded yet (needs Shizuku, about 2 min after MCleaner starts with the unit).")
@@ -130,6 +142,8 @@ class LogExporter(private val c: AppContainer, private val sink: FileLogSink) {
             "cpu.txt" to "echo online: \$(cat /sys/devices/system/cpu/online) present: \$(cat /sys/devices/system/cpu/present); dumpsys cpuinfo 2>&1 | head -n 60",
             "diskstats.txt" to "dumpsys diskstats 2>&1 | head -n 40",
             "running.txt" to "dumpsys activity recents 2>&1 | grep -E 'Recent #|realActivity' | head -n 80",
+            // «Диагностика → Трафик» is summed on the unit; the raw source lets the summary be checked.
+            "traffic.txt" to "dumpsys netstats --full --uid 2>&1 | tail -c 190000",
             "props.txt" to "getprop | grep -E 'ro\\.(build|product|hardware|board|vendor)' | head -n 120",
         )
     }

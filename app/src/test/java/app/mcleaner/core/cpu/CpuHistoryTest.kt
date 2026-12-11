@@ -53,4 +53,13 @@ class CpuHistoryTest {
         listOf(CoreSummary(avg = 30.0, max = 50.0), CoreSummary(avg = 0.0, max = 0.0)),
         CpuHistory.cores(listOf(iv(1, cores = listOf(10.0, 0.0)), iv(2, cores = listOf(50.0, 0.0)))),
     )
+
+    @Test
+    fun `export text has one line per interval with labels`() {
+        val list = listOf(CpuInterval(3, 3_900_000, fiveMin, mapOf("a:x" to 6.1, "k" to 0.7), listOf(12.0, 40.5)))
+        assertEquals(
+            "boot=3 up=1h05m dur=5m cores=12,40 | X 6.1, Ядро 0.7\n",
+            CpuHistory.exportText(list) { if (it == "a:x") "X" else "Ядро" },
+        )
+    }
 }
