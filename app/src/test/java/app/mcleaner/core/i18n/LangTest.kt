@@ -43,4 +43,13 @@ class LangTest {
         assertEquals("12 ث", tr("12 с", "12 s"))
         assertEquals("Shizuku s", tr("Shizuku с", "Shizuku s"))
     }
+
+    @Test
+    fun systemLanguageDecidesTheDefault() {
+        assertEquals(Language.RU, Lang.forSystem("ru"))
+        assertEquals(Language.AR, Lang.forSystem("ar"))
+        assertEquals(Language.EN, Lang.forSystem("en"))
+        assertEquals(Language.EN, Lang.forSystem("de"))
+        assertEquals(Language.EN, Lang.forSystem(null))
+    }
 }

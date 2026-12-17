@@ -1,9 +1,16 @@
 package app.mcleaner.core.i18n
 
-/** App language. Russian is the default; English or Arabic is chosen in «Настройки». */
+/** App language. Until one is chosen in «Настройки» it follows the system language: Russian, Arabic, else English. */
 enum class Language { RU, EN, AR }
 
 object Lang {
+    /** The language for a system language code (`ru`, `ar`, `en`…); anything else gets English. */
+    fun forSystem(code: String?): Language = when (code?.lowercase()) {
+        "ru" -> Language.RU
+        "ar" -> Language.AR
+        else -> Language.EN
+    }
+
     /** Set at app start from the saved choice; the activity is recreated when it changes. */
     @Volatile
     var current: Language = Language.RU
