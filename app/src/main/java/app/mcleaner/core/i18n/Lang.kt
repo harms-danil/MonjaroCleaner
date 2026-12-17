@@ -1,7 +1,7 @@
 package app.mcleaner.core.i18n
 
-/** App language. Russian is the default; English is chosen in «Настройки». */
-enum class Language { RU, EN }
+/** App language. Russian is the default; English or Arabic is chosen in «Настройки». */
+enum class Language { RU, EN, AR }
 
 object Lang {
     /** Set at app start from the saved choice; the activity is recreated when it changes. */
@@ -9,8 +9,15 @@ object Lang {
     var current: Language = Language.RU
 }
 
-/** The user-visible text in the current language. Keep both variants side by side at the call site. */
-fun tr(ru: String, en: String): String = if (Lang.current == Language.EN) en else ru
+/**
+ * The user-visible text in the current language. Keep both variants side by side at the call site.
+ * Arabic is looked up by the English text in `i18n/ar.tsv` ([ArabicText]); a missing line stays in English.
+ */
+fun tr(ru: String, en: String): String = when (Lang.current) {
+    Language.RU -> ru
+    Language.EN -> en
+    Language.AR -> ArabicText.get(en)
+}
 
 /** Russian noun form for [n]: 1 ускорение, 2 ускорения, 5 ускорений (11–14 → many). */
 fun ruPlural(n: Long, one: String, few: String, many: String): String {
