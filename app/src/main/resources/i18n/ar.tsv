@@ -702,6 +702,40 @@ Car data	بيانات السيارة
 Display output	إخراج العرض
 Sensors	المستشعرات
 Power	الطاقة
-Leftovers of uninstalled apps	بقايا التطبيقات المحذوفة
-Folders of apps that are no longer installed: offline maps, saves, downloads. Reinstalling the app will not bring them back.	مجلدات تطبيقات لم تعد مثبّتة: خرائط محفوظة، حفظ ألعاب، تنزيلات. إعادة تثبيت التطبيق لن تعيدها.
-In the whitelist: not selected automatically	في القائمة البيضاء: لا يُحدَّد تلقائيًا
+{0} is running	{0} يعمل
+{0}: {1} MB, {2} files	{0}: {1} MB، {2} ملفات
+{0}: no access or missing	{0}: لا يوجد وصول أو المجلد غير موجود
+  {0} — {1} ({2}%), warnings and errors {3}	  {0} — {1} ({2}%)، تحذيرات وأخطاء {3}
+ and 	 و
+ with everything inside	 مع كل محتواه
+Android keeps these so the app can come back (e.g. a system app removed over ADB). If you bring it back, these folders are used again	يحتفظ Android بها ليمكن إرجاع التطبيق (مثل تطبيق نظام أُزيل عبر ADB). إن أعدته فستُستخدم هذه المجلدات مرة أخرى
+Apps removed with their data kept	تطبيقات محذوفة مع بقاء بياناتها
+Check	فحص
+Check failed: {0}	فشل الفحص: {0}
+Checking… (about 15 s)	جارٍ الفحص… (نحو 15 ث)
+Could not measure the write rate	تعذّر قياس سرعة الكتابة
+Could not parse the last log lines — they are in the journal export	تعذّر تحليل آخر أسطر السجل — وهي موجودة في تصدير «السجل»
+Could not read the state — Shizuku is needed	تعذّرت قراءة الحالة — يلزم Shizuku
+Could not stop the service ({0})	تعذّر إيقاف الخدمة ({0})
+Folders with no installed app found. They may hold your files (maps, music) — check first	مجلدات لم يُعثر لها على تطبيق مثبّت. قد تحتوي ملفاتك (خرائط، موسيقى) — راجعها أولًا
+Leftovers of removed apps	بقايا التطبيقات المحذوفة
+Logging did not come back ({0}) — it returns after a restart	لم يعد التسجيل ({0}) — سيعود بعد إعادة التشغيل
+Logging is back on	عاد التسجيل للعمل
+MCleaner can stop the service	يستطيع MCleaner إيقاف الخدمة
+No {0} service	لا توجد خدمة {0}
+No log writer service on this unit	لا توجد خدمة كتابة السجل في هذه الشاشة
+Not writing now	لا تكتب الآن
+Off: MCleaner stops it after every start of the unit	متوقفة: يوقفها MCleaner بعد كل تشغيل للشاشة
+Stopped until the unit restarts	متوقفة حتى إعادة تشغيل الشاشة
+Stopping or starting now	تتوقف أو تبدأ الآن
+Switching…	جارٍ التبديل…
+System log recording to /data/log	تسجيل سجل النظام في /data/log
+System logs	سجلات النظام
+Top writers (of the last {0} lines):	الأكثر كتابة (من آخر {0} سطرًا):
+Turn off	إيقاف
+Turn off log recording?	إيقاف تسجيل السجل؟
+Writes {0} KB/s (≈ {1} MB per hour)	يكتب {0} KB/ث (≈ {1} MB في الساعة)
+Writing now: all the time, about 1 GB in a loop	تكتب الآن: باستمرار، نحو 1 GB بشكل دوري
+unknown	غير معروف
+folder	مجلد
+folders	مجلدات
