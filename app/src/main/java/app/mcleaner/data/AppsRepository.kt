@@ -14,6 +14,7 @@ import android.provider.Settings
 import app.mcleaner.core.model.AppInfo
 import app.mcleaner.core.log.L
 import app.mcleaner.core.parse.DumpsysMeminfoParser
+import app.mcleaner.core.parse.SmapsRollupParser
 import app.mcleaner.core.parse.CpuInfoParser
 import app.mcleaner.core.parse.DumpsysStateParsers
 import app.mcleaner.core.parse.ExternalCacheParser
@@ -62,9 +63,11 @@ class AppsRepository(private val context: Context, private val privileged: Privi
         app.mcleaner.core.junk.KnownPackages(installed.mapTo(HashSet()) { it.packageName }, kept.mapTo(HashSet()) { it.packageName })
     }
 
-    /** Last `dumpsys meminfo` result: it takes 4–11 s on the head unit, so it is reused for [PSS_TTL_MS]. Only whole dumps are kept. */
+    /** Last memory picture, reused for [PSS_TTL_MS]; only whole ones are kept. */
     private var pssCache: Pair<Long, Map<String, Long>>? = null
     private val pssLock = kotlinx.coroutines.sync.Mutex()
+    /** smaps_rollup gave nothing once (an older kernel, or no root to read other apps): not asked again until restart. */
+    @Volatile private var rollupMissing = false
 
     /** After Boost or Close the memory picture changed: the next load measures again. */
     fun invalidateMemory() {
@@ -79,6 +82,16 @@ class AppsRepository(private val context: Context, private val privileged: Privi
     private suspend fun pssByPackage(packages: Set<String>): Map<String, Long>? = pssLock.withLock {
         val now = android.os.SystemClock.elapsedRealtime()
         pssCache?.let { (at, map) -> if (now - at < PSS_TTL_MS) return@withLock map }
+        // The kernel's own totals first: a fraction of a second; dumpsys meminfo (4–11 s, every app process has to
+        // answer) only where the kernel has no smaps_rollup.
+        if (!rollupMissing) {
+            val rollup = privileged.exec(SmapsRollupParser.COMMAND)
+            val fast = if (rollup.ok) SmapsRollupParser.parse(rollup.out, packages) else null
+            if (fast != null) return@withLock fast.also { pssCache = now to it }
+            // A failed run is not a missing file: only output that went through to the end without data counts.
+            if (rollup.ok) rollupMissing = true
+            L.i("Apps", "smaps_rollup gave nothing (exit ${rollup.code}, ${rollup.out.length} chars): memory from dumpsys meminfo")
+        }
         val r = privileged.exec(DumpsysMeminfoParser.COMMAND)
         if (!r.ok || !DumpsysMeminfoParser.complete(r.out)) {
             L.w("Apps", "dumpsys meminfo gave no usable data (${r.out.length} chars): memory figures left blank")

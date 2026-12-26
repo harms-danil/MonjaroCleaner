@@ -37,7 +37,8 @@ object DumpsysMeminfoParser {
         return totals.map { (pkg, kb) -> ProcessMem(pkg, kb) }.sortedByDescending { it.pssKb }
     }
 
-    private fun toPackage(processName: String, known: Set<String>): String {
+    /** `pkg:sub` → `pkg`; with [known], `com.google.android.gms.persistent` → the longest known package it starts with. */
+    internal fun toPackage(processName: String, known: Set<String>): String {
         val base = processName.substringBefore(':')
         if (known.isEmpty() || base in known) return base
         var candidate = base
