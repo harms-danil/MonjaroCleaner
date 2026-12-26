@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import app.mcleaner.core.launcher.BaseApp
+import app.mcleaner.core.launcher.IconOwner
 import app.mcleaner.core.launcher.PaneItem
 import app.mcleaner.core.launcher.UsageScore
 import app.mcleaner.core.log.L
@@ -26,8 +27,8 @@ class LauncherApps(private val context: Context) {
     /**
      * The app of each cdu file ([items] by file name). The launcher's base names each title's intent; without it
      * (or for an app it names that is gone) the title is looked up among the launchable activities' labels. Null:
-     * the base names an app that is not installed any more, the file is a leftover. A title nothing knows stays an
-     * icon without a picture ([IconApp.pkg] empty): it is never taken for a leftover.
+     * a leftover of an app that is gone, see [IconOwner]. A title nothing knows while there is no base stays an icon
+     * without a picture ([IconApp.pkg] empty): it is never taken for a leftover.
      */
     suspend fun resolve(items: Map<String, PaneItem>, base: List<BaseApp>): Map<String, IconApp?> = withContext(Dispatchers.IO) {
         val launchable = runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0) }
@@ -39,14 +40,14 @@ class LauncherApps(private val context: Context) {
         items.mapValues { (_, item) ->
             val component = componentOf[item.title]
             val r = component?.let { byComponent[it] } ?: byLabel[item.title]
-            when {
-                r != null -> IconApp(item.title, r.activityInfo.packageName, "${r.activityInfo.packageName}/${r.activityInfo.name}", bitmap { r.loadIcon(pm) })
-                component != null && installed(component.substringBefore('/')) -> {
-                    val pkg = component.substringBefore('/')
+            when (IconOwner.kind(component, item.title in componentOf, base.isNotEmpty(), r != null, ::installed)) {
+                IconOwner.Kind.APP -> IconApp(item.title, r!!.activityInfo.packageName, "${r.activityInfo.packageName}/${r.activityInfo.name}", bitmap { r.loadIcon(pm) })
+                IconOwner.Kind.PACKAGE -> {
+                    val pkg = component!!.substringBefore('/')
                     IconApp(item.title, pkg, component, bitmap { pm.getApplicationIcon(pkg) })
                 }
-                component != null -> null
-                else -> IconApp(item.title, "", null, null)
+                IconOwner.Kind.LEFTOVER -> null
+                IconOwner.Kind.UNKNOWN -> IconApp(item.title, "", null, null)
             }
         }
     }
