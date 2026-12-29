@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Растровая иконка MCleaner для магазина (mipmap-*dpi/ic_launcher.png).
+  Магнитола берёт адаптивную иконку из mipmap-anydpi, эта картинка ей не нужна.
+  Холст и пути — как в app/src/main/res/drawable/ic_launcher_foreground.xml (108×108),
+  микросхема увеличена в 1,8 раза вокруг центра: вместе с контактами занимает 80 % ширины.
+  Перерисовать: scripts/render-store-icon.sh
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 108 108">
+  <!-- плитка: фон @color/ic_bg, углы скруглены на 20 % стороны -->
+  <rect x="0" y="0" width="108" height="108" rx="21.6" ry="21.6" fill="#1B2A3A"/>
+  <g transform="translate(54 54) scale(1.8) translate(-54 -54)">
+    <!-- chip body -->
+    <path fill="none" stroke="#5DCAA5" stroke-width="4"
+          d="M38,36h32a2,2 0,0 1,2 2v32a2,2 0,0 1,-2 2h-32a2,2 0,0 1,-2 -2v-32a2,2 0,0 1,2 -2z"/>
+    <!-- pins -->
+    <path fill="none" stroke="#5DCAA5" stroke-width="3"
+          d="M46,30v6M54,30v6M62,30v6M46,72v6M54,72v6M62,72v6M30,46h6M30,54h6M30,62h6M72,46h6M72,54h6M72,62h6"/>
+    <!-- spark / boost -->
+    <path fill="#EF9F27" d="M57,42l-11,14h7l-3,10l11,-14h-7z"/>
+  </g>
+</svg>

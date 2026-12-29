@@ -2,6 +2,11 @@
 
 Все заметные изменения MCleaner. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Изменено
+- Иконка в магазине крупнее, на магнитоле прежняя.
+
 ## [1.17.5] — 2026-12-26
 
 ### Изменено
