@@ -2,7 +2,7 @@
 
 Все заметные изменения MCleaner. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [1.17.6] — 2026-12-29
 
 ### Добавлено
 - «О программе» → «Поддержать разработчика»: ссылка на чаевые и QR-код для телефона.
