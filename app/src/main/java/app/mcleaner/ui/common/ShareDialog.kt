@@ -1,15 +1,9 @@
 package app.mcleaner.ui.common
 
-import android.graphics.Bitmap
-import android.graphics.Color
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,16 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.log.L
 import app.mcleaner.data.LogShareServer
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 
 /** A file to a phone: a QR code with a link served by [server] in the local network while this is open. */
@@ -60,14 +50,13 @@ fun ShareDialog(server: LogShareServer, title: String, lastStep: String, onClose
         }
     }
     val url = session?.url
-    val qr = remember(url) { url?.let { qrBitmap(it) } }
     AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { TextButton(onClick = onClose, modifier = Modifier.heightIn(min = MinTouch)) { Text(tr("Остановить", "Stop")) } },
         title = { Text(title) },
         text = {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (qr != null) Image(qr.asImageBitmap(), contentDescription = url, modifier = Modifier.size(260.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color.White))
+                if (url != null) QrCode(url, 260.dp, contentDescription = url)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         error != null -> Text(tr("Не удалось запустить: $error", "Could not start: $error"))
@@ -113,10 +102,4 @@ fun ShareDialog(server: LogShareServer, title: String, lastStep: String, onClose
             }
         },
     )
-}
-
-private fun qrBitmap(text: String, size: Int = 512): Bitmap {
-    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
-    val pixels = IntArray(size * size) { i -> if (m[i % size, i / size]) Color.BLACK else Color.WHITE }
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.RGB_565)
 }

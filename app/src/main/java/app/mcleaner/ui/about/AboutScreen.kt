@@ -6,26 +6,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -35,11 +29,15 @@ import app.mcleaner.core.i18n.tr
 import app.mcleaner.core.update.UPDATE_REPO
 import app.mcleaner.ui.common.InfoButton
 import app.mcleaner.ui.common.InfoPart
-import app.mcleaner.ui.common.MinTouch
+import app.mcleaner.ui.common.LinkRow
+import app.mcleaner.ui.common.QrCode
 import app.mcleaner.ui.common.container
 import app.mcleaner.ui.update.UpdateSection
 
 private const val REPO_URL = "https://github.com/$UPDATE_REPO"
+
+/** Tips for the author. Only shown as text and a QR code: MCleaner itself never goes there. */
+internal const val TIP_URL = "https://pay.cloudtips.ru/p/611907cd"
 
 /** «Что умеет» in About: one line per section of the app. */
 private val FEATURES = listOf(
@@ -61,9 +59,6 @@ private val FEATURES = listOf(
 
 @Composable
 fun AboutScreen() {
-    val context = LocalContext.current
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -108,19 +103,24 @@ fun AboutScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(REPO_URL, color = MaterialTheme.colorScheme.primary)
-                TextButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(REPO_URL))
-                        android.widget.Toast.makeText(context, tr("Ссылка скопирована", "Link copied"), android.widget.Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.heightIn(min = MinTouch),
-                ) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text(" " + tr("Копировать", "Copy"))
-                }
-            }
+            LinkRow(REPO_URL)
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(tr("Поддержать разработчика", "Support the developer"), style = MaterialTheme.typography.titleMedium)
+            Text(
+                tr(
+                    "Если MCleaner пригодился, можно угостить автора чаем. Наведите камеру телефона на код.",
+                    "If MCleaner has been useful, you can buy the author a cup of tea. Point your phone camera at the code.",
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            QrCode(TIP_URL, 200.dp, contentDescription = tr("QR-код со ссылкой для поддержки разработчика", "QR code with the link to support the developer"))
+            LinkRow(TIP_URL)
         }
     }
 }
