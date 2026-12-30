@@ -6,6 +6,9 @@
 #   ./scripts/publish-release.sh --check    # проверить токен и доступ, ничего не меняя
 #   ./scripts/publish-release.sh --notes 1.2.1  # обновить описание выпущенного релиза из CHANGELOG.md
 #
+# --tested вместе с любым из них: версия проверена в машине, описание так и скажет. Без него в описании
+# «ещё не проверено». Проверили после выпуска: ./scripts/publish-release.sh --notes 1.2.1 --tested
+#
 # Токен: fine-grained PAT с доступом к репозиторию и правом Contents: Read and write.
 # Можно передать через переменную GITHUB_TOKEN или сохранить в ~/.config/git/mcleaner/.env
 # (скрипт предложит это сам; путь меняется переменной MCLEANER_ENV).
@@ -14,10 +17,19 @@ set -euo pipefail
 REPO="${REPO:-harms-danil/MonjaroCleaner}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 dry=false; check=false; notes_only=false
-[[ "${1:-}" == "--dry-run" ]] && dry=true
-[[ "${1:-}" == "--check" ]] && check=true
-# --notes [версия]: только обновить описание уже выпущенного релиза из CHANGELOG.md.
-[[ "${1:-}" == "--notes" ]] && { notes_only=true; [[ -n "${2:-}" ]] && VERSION="${2#v}"; }
+car_note="На реальной магнитоле ещё не проверено — чек-лист в README."
+# Незнакомый аргумент — отказ: иначе опечатка в --dry-run публиковала бы релиз.
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=true ;;
+    --check) check=true ;;
+    # --notes [версия]: только обновить описание уже выпущенного релиза из CHANGELOG.md.
+    --notes) notes_only=true; if [[ "${2:-}" =~ ^v?[0-9]+(\.[0-9]+)+$ ]]; then VERSION="${2#v}"; shift; fi ;;
+    --tested) car_note="Проверено на реальной магнитоле." ;;
+    *) echo "Не понимаю аргумент «$1». Ничего не сделано, см. начало скрипта." >&2; exit 2 ;;
+  esac
+  shift
+done
 VERSION="${VERSION:-$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' "$HERE/app/build.gradle.kts")}"
 TAG="v$VERSION"
 APK="${APK:-$HOME/Repo/github/monjaro_dev/apk_mcleaner/MCleaner-$VERSION.apk}"   # готовые APK лежат здесь; разово — APK=/путь
@@ -47,7 +59,7 @@ ${CHANGES:+$CHANGES
 - В интернет ходит только за обновлениями (GitHub)
 - SHA-256: \`$SHA256\`
 
-На реальной магнитоле ещё не проверено — чек-лист в README.
+$car_note
 EOF
 )"
 
