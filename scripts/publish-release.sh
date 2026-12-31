@@ -6,9 +6,6 @@
 #   ./scripts/publish-release.sh --check    # проверить токен и доступ, ничего не меняя
 #   ./scripts/publish-release.sh --notes 1.2.1  # обновить описание выпущенного релиза из CHANGELOG.md
 #
-# --tested вместе с любым из них: версия проверена в машине, описание так и скажет. Без него в описании
-# «ещё не проверено». Проверили после выпуска: ./scripts/publish-release.sh --notes 1.2.1 --tested
-#
 # Токен: fine-grained PAT с доступом к репозиторию и правом Contents: Read and write.
 # Можно передать через переменную GITHUB_TOKEN или сохранить в ~/.config/git/mcleaner/.env
 # (скрипт предложит это сам; путь меняется переменной MCLEANER_ENV).
@@ -17,7 +14,6 @@ set -euo pipefail
 REPO="${REPO:-harms-danil/MonjaroCleaner}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 dry=false; check=false; notes_only=false
-car_note="На реальной магнитоле ещё не проверено — чек-лист в README."
 # Незнакомый аргумент — отказ: иначе опечатка в --dry-run публиковала бы релиз.
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,7 +21,6 @@ while [[ $# -gt 0 ]]; do
     --check) check=true ;;
     # --notes [версия]: только обновить описание уже выпущенного релиза из CHANGELOG.md.
     --notes) notes_only=true; if [[ "${2:-}" =~ ^v?[0-9]+(\.[0-9]+)+$ ]]; then VERSION="${2#v}"; shift; fi ;;
-    --tested) car_note="Проверено на реальной магнитоле." ;;
     *) echo "Не понимаю аргумент «$1». Ничего не сделано, см. начало скрипта." >&2; exit 2 ;;
   esac
   shift
@@ -58,8 +53,6 @@ ${CHANGES:+$CHANGES
 - Минимальная версия Android: 9 (API 28)
 - В интернет ходит только за обновлениями (GitHub)
 - SHA-256: \`$SHA256\`
-
-$car_note
 EOF
 )"
 
