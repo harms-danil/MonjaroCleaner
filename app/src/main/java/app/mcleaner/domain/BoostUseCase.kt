@@ -3,6 +3,7 @@ package app.mcleaner.domain
 import app.mcleaner.core.model.AppInfo
 import app.mcleaner.core.policy.BoostContext
 import app.mcleaner.core.policy.BoostPolicy
+import app.mcleaner.core.policy.StuckCaptures
 import app.mcleaner.privileged.Privileged
 import app.mcleaner.privileged.shellQuote
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,8 @@ data class BoostReport(
     val stoppedPackages: List<String> = emptyList(),
     /** Apps that kept running and were asked to free memory («мягкое ускорение»). */
     val trimmed: Int = 0,
+    /** Leftover tcpdump copies of other apps that were stopped, see [StuckCaptures]. */
+    val stuckCaptures: Int = 0,
 )
 
 class BoostUseCase(
@@ -44,6 +47,7 @@ class BoostUseCase(
 
         var stopped = 0
         var trimmed = 0
+        var stuckCaptures = 0
         val failed = mutableListOf<String>()
         val stoppedPackages = mutableListOf<String>()
         if (full) {
@@ -62,6 +66,7 @@ class BoostUseCase(
             }
             // Force-stop leaves the cards in the system's running-apps screen: drop them too.
             if (stoppedPackages.isNotEmpty()) privileged.removeTasks(stoppedPackages, currentUser())
+            stuckCaptures = stopStuckCaptures()
             if (clearCache && privileged.isAvailable) {
                 val inUse = ctx.busyPackages + setOfNotNull(ctx.foregroundPackage, ctx.launcherPackage, ctx.imePackage)
                 val targets = BoostPolicy.cacheTargets(apps, ctx.whitelist, inUse, busyKnown = ctx.busyKnown, selfPackage = ctx.selfPackage)
@@ -88,10 +93,35 @@ class BoostUseCase(
             protectionUnavailable = full && !ctx.busyKnown,
             stoppedPackages = stoppedPackages,
             trimmed = trimmed,
+            stuckCaptures = stuckCaptures,
         )
     }
 
+    /** Stops the leftovers, forcing those that ignore the request. How many are surely gone. */
+    private suspend fun stopStuckCaptures(): Int {
+        val found = captures()?.leftovers.orEmpty()
+        if (found.isEmpty()) return 0
+        val pids = found.flatMap { it.pids }.toSet()
+
+        privileged.exec(StuckCaptures.stopCommand(found, force = false))
+        delayMs(CAPTURE_EXIT_MS)
+        var now = captures() ?: return 0
+        // Force only what was found the first time and is still a leftover.
+        val stubborn = now.leftovers.filter { pids.containsAll(it.pids) }
+        if (stubborn.isNotEmpty()) {
+            privileged.exec(StuckCaptures.stopCommand(stubborn, force = true))
+            delayMs(CAPTURE_EXIT_MS)
+            now = captures() ?: return 0
+        }
+        return found.count { copy -> copy.pids.none { it in now.pids } }
+    }
+
+    /** null: the list could not be read, or there is no root. */
+    private suspend fun captures(): StuckCaptures.Listing? =
+        privileged.exec(StuckCaptures.LIST_COMMAND).takeIf { it.ok }?.let { StuckCaptures.read(it.out) }
+
     private companion object {
         const val SETTLE_MS = 2_000L
+        const val CAPTURE_EXIT_MS = 1_000L
     }
 }

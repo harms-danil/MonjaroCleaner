@@ -205,6 +205,9 @@ fun OverviewScreen() {
                     if (r.fullMode) Text(tr("Очищено ${Formatters.bytes(r.freedCacheBytes)} кэша", "Cleared ${Formatters.bytes(r.freedCacheBytes)} of cache"))
                     Text(tr("Остановлено приложений: ${r.stopped}", "Apps stopped: ${r.stopped}"))
                     if (r.trimmed > 0) Text(tr("Попросили освободить память, не останавливая: ${r.trimmed}", "Asked to free memory without stopping: ${r.trimmed}"))
+                    if (r.stuckCaptures > 0) {
+                        Text(tr("Убрано зависших копий tcpdump от других приложений: ${r.stuckCaptures}", "Stuck tcpdump copies of other apps removed: ${r.stuckCaptures}"))
+                    }
                     if (r.failed.isNotEmpty()) Text(tr("Не удалось остановить: ${r.failed.size}", "Could not stop: ${r.failed.size}"), color = Palette.Warn)
                     if (r.protectionUnavailable) {
                         Text(

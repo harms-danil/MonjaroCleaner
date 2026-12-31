@@ -329,7 +329,7 @@ class AppContainer(context: Context) {
         L.i(
             "Boost",
             "done in ${android.os.SystemClock.elapsedRealtime() - t0} ms: stopped ${report.stoppedPackages}, failed ${report.failed}, " +
-                "freed RAM ${report.freedRamKb} KB, cache ${report.freedCacheBytes} B, full ${report.fullMode}, protection unknown ${report.protectionUnavailable}",
+                "stuck tcpdump copies ${report.stuckCaptures}, freed RAM ${report.freedRamKb} KB, cache ${report.freedCacheBytes} B, full ${report.fullMode}, protection unknown ${report.protectionUnavailable}",
         )
         history.add(
             BoostRecord(
